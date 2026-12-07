@@ -20,6 +20,8 @@ dependencies = [
     "qbittorrent-api>=2024.12.0",
     "croniter>=7.0.0",
     "requests>=2.31",
+    # FastAPI lock updates raise TypeError on requests with opentelemetry-api 1.46 or later
+    "opentelemetry-api<1.46",
 ]
 
 [project.optional-dependencies]
