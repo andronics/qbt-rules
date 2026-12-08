@@ -7,10 +7,21 @@ readme = "README.md"
 requires-python = ">=3.13"
 license = "Unlicense"
 dependencies = [
+<<<<<<< before updating
     "interpose @ git+https://github.com/metalayerlab/interpose@v0.4.1",
     "pyyaml>=6.0.4",
     "typer>=0.29.3",
     "fastapi>=0.165.1",
+=======
+    "interpose @ git+https://github.com/metalayerlab/interpose@v0.2.0",
+    "pyyaml>=6.0",
+    "typer>=0.15",
+    "fastapi>=0.115",
+    # opentelemetry-api 1.46.0 breaks fastapi (up to at least 0.165.1): requests raise TypeError from
+    # get_logger, and the opentelemetry._logs it imports is deprecated. Remove this line when a
+    # fastapi release works with it, and raise fastapi's minimum to that release.
+    "opentelemetry-api<1.46",
+>>>>>>> after updating
     "uvicorn>=0.34",
     # The dashboard's templates (Jinja2Templates), and the signed session cookie
     # (Starlette's SessionMiddleware)
