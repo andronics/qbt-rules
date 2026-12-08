@@ -35,7 +35,7 @@ The image's volume is `/var/lib/qbt-rules`; mount your config directory at `/etc
 
 **Starting without an API key.** The server starts with no configuration at all (the image's smoke test runs it that way). Without `server.api_key` it refuses every authenticated request with a `503` that says what to set, the dashboard's login page says so too, and `/api/health` (still `200`: the process is fine) lists it under `config_problems`. The placeholder key the 0.10.x default `config.yml` shipped with (`your-secure-api-key-here-...`) is public, so it counts as unset. qBittorrent credentials aren't checked at startup: qBittorrent can allow logins without a password, and a wrong one shows up as a failed job.
 
-**Listen port and the healthcheck.** The image's `HEALTHCHECK` polls `/healthz` (liveness, which depends on nothing) on `QBT_RULES_LISTEN_PORT` (default `5000`); `/readyz` and `/api/health` are described in [Deployment](Deployment#probes). `listen.port` is the setting's name; `server.port` and `QBT_RULES_SERVER_PORT` (the 0.10.x names) still work as deprecated aliases, but the healthcheck doesn't read them, so use `QBT_RULES_LISTEN_PORT`. The server logs a deprecation warning at startup for each alias in use, in the file or as a variable, naming the key or variable to use instead (`qbt-rules config` and `qbt-rules validate` print it too), and refuses to start if an alias and its key are set to different values. `server.host` / `QBT_RULES_SERVER_HOST` are aliases of `listen.host` the same way.
+**Listen port and the healthcheck.** The image's `HEALTHCHECK` runs `qbt-rules health`, which polls `/healthz` (liveness, which depends on nothing) on the listen port (default `5000`); `/readyz` and `/api/health` are described in [Deployment](Deployment#probes). `listen.port` is the setting's name; `server.port` and `QBT_RULES_SERVER_PORT` (the 0.10.x names) still work as deprecated aliases, but use `QBT_RULES_LISTEN_PORT`. The server logs a deprecation warning at startup for each alias in use, in the file or as a variable, naming the key or variable to use instead (`qbt-rules config` and `qbt-rules validate` print it too), and refuses to start if an alias and its key are set to different values. `server.host` / `QBT_RULES_SERVER_HOST` are aliases of `listen.host` the same way.
 
 **`${VAR}` in the file.** `${VAR}` and `${VAR:-default}` inside `config.yaml` are replaced with that environment variable, or the default when it is unset, or nothing. A variable set to the empty string gives the empty string, not the default. `$` is never an escape: `$${VAR}` is a `$` followed by the variable's value. A `QBT_RULES_*` variable for the setting still wins over the expanded value.
 
@@ -51,7 +51,7 @@ Generated from the code: don't edit the table, run `uv run scripts/gen-wiki.py`.
 | Key | Environment variable | Default | Description |
 |---|---|---|---|
 | `listen.host` | `QBT_RULES_LISTEN_HOST` | `0.0.0.0` | Address the HTTP server binds to. `server.host` (`QBT_RULES_SERVER_HOST`) is a deprecated alias. |
-| `listen.port` | `QBT_RULES_LISTEN_PORT` | `5000` | Port the HTTP server listens on, and the one the image's healthcheck polls. `server.port` (`QBT_RULES_SERVER_PORT`) is a deprecated alias, which the healthcheck doesn't read. |
+| `listen.port` | `QBT_RULES_LISTEN_PORT` | `5000` | Port the HTTP server listens on, and the one the image's healthcheck polls. `server.port` (`QBT_RULES_SERVER_PORT`) is a deprecated alias. |
 | `state_dir` | `QBT_RULES_STATE_DIR` | `/var/lib/qbt-rules` | Directory for state: `rules.yml`, the SQLite job database and the rules editor's history (`.history/`). Must be writable. |
 | `dry_run` | `QBT_RULES_DRY_RUN` | `False` | Log what rules would do without doing it. Replaces 0.10.x's `engine.dry_run`. |
 | `rules.file` | `QBT_RULES_RULES_FILE` | *(none)* | The rules file. Empty: `rules.yml` in `state_dir` (`/var/lib/qbt-rules/rules.yml`). A relative path is relative to `state_dir`. It must be writable for the dashboard's editor to save it. |
@@ -149,7 +149,7 @@ Environment variables:
 |--------|------|
 | Every `QBT_RULES_<SECTION>_<FIELD>` and its `_FILE` form | Unchanged |
 | `QBT_RULES_DRY_RUN`, `QBT_RULES_RULES_FILE`, `QBT_RULES_SCHEDULE_<N>_CRON` / `_CONTEXT` | Unchanged (`QBT_RULES_RULES_FILE` now works: 0.10.x documented it but never read it; a relative path is under `QBT_RULES_STATE_DIR`) |
-| `QBT_RULES_SERVER_PORT`, `QBT_RULES_SERVER_HOST` | Deprecated aliases of `QBT_RULES_LISTEN_PORT` and `QBT_RULES_LISTEN_HOST`, with a warning at startup. Set `QBT_RULES_LISTEN_PORT` instead: the healthcheck reads only that |
+| `QBT_RULES_SERVER_PORT`, `QBT_RULES_SERVER_HOST` | Deprecated aliases of `QBT_RULES_LISTEN_PORT` and `QBT_RULES_LISTEN_HOST`, with a warning at startup. Set `QBT_RULES_LISTEN_PORT` instead |
 | `CONFIG_DIR` | Refused at startup: remove it (use `QBT_RULES_CONFIG` for another config file) |
 | `QBT_RULES_CONFIG_DIR` | Refused at startup: remove it (use `QBT_RULES_CONFIG` and `QBT_RULES_STATE_DIR`) |
 | `QBT_RULES_LOG_LEVEL` | Refused: it was never a setting; use `QBT_RULES_LOGGING_LEVEL` |

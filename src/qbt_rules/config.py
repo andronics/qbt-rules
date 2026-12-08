@@ -33,7 +33,7 @@ What interpose doesn't do, load_config adds:
   own expansion, not interpose's: interpose's gives a variable set to "" the ``:-`` default and
   reads ``$${`` as an escape, either of which would silently change a working config (issue 61).
 - ``server.host`` and ``server.port`` (key and variable) are deprecated aliases of
-  ``listen.host`` and ``listen.port``, the names the image's HEALTHCHECK reads. Using one adds
+  ``listen.host`` and ``listen.port``, the names to use. Using one adds
   a warning to ``Config.warnings``, which the server logs at startup.
 - What was removed or renamed is refused with its replacement (REFUSED_VARIABLES,
   RENAMED_KEYS, REMOVED_KEYS), and so is a path under the old ``/config`` volume, and a
@@ -202,8 +202,7 @@ SETTINGS = Settings(
             "listen.port",
             5000,
             "Port the HTTP server listens on, and the one the image's healthcheck polls. "
-            "`server.port` (`QBT_RULES_SERVER_PORT`) is a deprecated alias, which the "
-            "healthcheck doesn't read.",
+            "`server.port` (`QBT_RULES_SERVER_PORT`) is a deprecated alias.",
             check=port,
         ),
         Setting(

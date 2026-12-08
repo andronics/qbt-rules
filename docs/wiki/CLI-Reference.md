@@ -52,6 +52,20 @@ qBittorrent's "Run external program" calls this with the torrent's hash:
 | `--json` |  | Print JSON instead of a table, for scripts. |
 | `--config`, `-c` | `QBT_RULES_CONFIG` | Config file (default /etc/qbt-rules/config.yaml; missing is fine). |
 
+### `qbt-rules health`
+
+Exit 0 if the running server answers its health endpoint with 2xx, 1 if not.
+
+The image's HEALTHCHECK runs it (template-python decision 0010). It reads the config as
+serve does and asks http://<listen.host>:<listen.port>, or 127.0.0.1 when listen.host is
+0.0.0.0 or ::. One line on stderr says why it failed; nothing is printed on success.
+
+| Option | Environment variable | Description |
+|---|---|---|
+| `--config`, `-c` | `QBT_RULES_CONFIG` | Config file (default /etc/qbt-rules/config.yaml; missing is fine). |
+| `--ready` |  | Ask /readyz (readiness) instead of /healthz (liveness). |
+| `--timeout` |  | Seconds to wait for the answer. |
+
 ### `qbt-rules jobs cancel`
 
 Cancel a job that hasn't started (pending). Exits 1 once it has.
