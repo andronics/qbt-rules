@@ -7,6 +7,13 @@ or PR title instead. See the wiki's Release-Process page.
 Releases up to 0.10.2 were written by the old tag-push release workflow, in the
 [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) format.
 
+## [0.11.5](https://github.com/andronics/qbt-rules/compare/v0.11.4...v0.11.5) (2026-12-07)
+
+
+### 🐛 Bug Fixes
+
+* **deps:** cap opentelemetry-api below 1.46 ([#87](https://github.com/andronics/qbt-rules/issues/87)) ([977f375](https://github.com/andronics/qbt-rules/commit/977f375c5d47e7b5852b5d6544c0f8690327cb76))
+
 ## [0.11.4](https://github.com/andronics/qbt-rules/compare/v0.11.3...v0.11.4) (2026-11-04)
 
 

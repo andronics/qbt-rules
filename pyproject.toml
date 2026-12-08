@@ -1,16 +1,16 @@
 [project]
 name = "qbt-rules"
 # Owned by release-please: never edit by hand (see the wiki's Release-Process page).
-version = "0.11.4"
+version = "0.11.5"
 description = "A rules engine for qBittorrent automation, with a job queue, scheduler and web dashboard"
 readme = "README.md"
 requires-python = ">=3.13"
 license = "Unlicense"
 dependencies = [
     "interpose @ git+https://github.com/metalayerlab/interpose@v0.5.0",
-    "pyyaml>=6.0",
-    "typer>=0.15",
-    "fastapi>=0.115",
+    "pyyaml>=6.0.4",
+    "typer>=0.29.3",
+    "fastapi>=0.165.1",
     "uvicorn>=0.34",
     # The dashboard's templates (Jinja2Templates), and the signed session cookie
     # (Starlette's SessionMiddleware)
@@ -18,8 +18,10 @@ dependencies = [
     "itsdangerous>=2.1",
     # qBittorrent's Web API, the scheduler's cron expressions, the trackie client
     "qbittorrent-api>=2024.12.0",
-    "croniter>=2.0",
+    "croniter>=7.0.0",
     "requests>=2.31",
+    # FastAPI lock updates raise TypeError on requests with opentelemetry-api 1.46 or later
+    "opentelemetry-api<1.46",
 ]
 
 [project.optional-dependencies]
@@ -39,9 +41,9 @@ dev = [
     "mypy>=1.15",
     "pytest>=8.3",
     "pytest-cov>=6.0",
-    "ruff>=0.11",
+    "ruff>=0.17.6",
     "types-pyyaml",
-    "httpx2>=2.0",
+    "httpx2>=2.16.2",
     "pytest-mock>=3.12",
     "fakeredis[lua]>=2.40.0",
     "requests-mock>=1.11",
