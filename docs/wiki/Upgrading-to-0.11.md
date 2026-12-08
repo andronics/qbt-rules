@@ -35,7 +35,7 @@ In the environment:
 | 0.10.x | 0.11 |
 |--------|------|
 | `QBT_RULES_<SECTION>_<FIELD>` and `…_FILE` | Unchanged |
-| `QBT_RULES_SERVER_PORT`, `QBT_RULES_SERVER_HOST` | Deprecated aliases (a warning at startup). Use `QBT_RULES_LISTEN_PORT` and `QBT_RULES_LISTEN_HOST`: the image's healthcheck reads only `QBT_RULES_LISTEN_PORT` |
+| `QBT_RULES_SERVER_PORT`, `QBT_RULES_SERVER_HOST` | Deprecated aliases (a warning at startup). Use `QBT_RULES_LISTEN_PORT` and `QBT_RULES_LISTEN_HOST`: the image's healthcheck (`qbt-rules health`) follows whatever the server listens on |
 | `CONFIG_DIR`, `QBT_RULES_CONFIG_DIR` | Refused: remove them (`QBT_RULES_CONFIG` names another config file, `QBT_RULES_STATE_DIR` another state directory) |
 | `QBT_RULES_LOG_LEVEL` | Refused: it was never a setting. Use `QBT_RULES_LOGGING_LEVEL` |
 | `QBT_RULES_METRICS_MULTIPROC_DIR`, `PROMETHEUS_MULTIPROC_DIR` | Refused: remove them; `QBT_RULES_METRICS_ENABLED` alone turns `/metrics` on |

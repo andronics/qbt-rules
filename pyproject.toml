@@ -11,6 +11,9 @@ dependencies = [
     "pyyaml>=6.0.4",
     "typer>=0.29.3",
     "fastapi>=0.165.1",
+    # cap: opentelemetry-api 1.46.0 makes FastAPI requests raise TypeError from get_logger.
+    # lift when: opentelemetry-api 1.46.0 is yanked on PyPI, or review on 2027-06-01. since: 2026-12-04
+    "opentelemetry-api!=1.46.0",
     "uvicorn>=0.34",
     # The dashboard's templates (Jinja2Templates), and the signed session cookie
     # (Starlette's SessionMiddleware)
@@ -20,8 +23,6 @@ dependencies = [
     "qbittorrent-api>=2024.12.0",
     "croniter>=7.0.0",
     "requests>=2.31",
-    # FastAPI lock updates raise TypeError on requests with opentelemetry-api 1.46 or later
-    "opentelemetry-api<1.46",
 ]
 
 [project.optional-dependencies]

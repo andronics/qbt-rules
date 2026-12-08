@@ -49,7 +49,7 @@ docker exec qbt-rules qbt-rules config       # the effective settings and where 
 - The port binds to `127.0.0.1` only: put a reverse proxy (Traefik) in front for TLS and remote access (see [Security](Security#network-exposure)).
 - The container starts as root only to give `/var/lib/qbt-rules` to `PUID:PGID` (default `1000:1000`; Unraid uses `99:100`), then drops to that user. `docker exec qbt-rules qbt-rules ...` goes through the same wrapper, so the CLI runs as that user too.
 - Secrets go in files mounted read-only, passed as `QBT_RULES_<SECTION>_<FIELD>_FILE` (see [In-Depth Configuration](In-Depth-Configuration#secrets)).
-- The image's healthcheck polls `GET /healthz` on `QBT_RULES_LISTEN_PORT` (default `5000`): move the port with that variable. `QBT_RULES_SERVER_PORT` still works as a deprecated alias (the server logs a warning), but the healthcheck doesn't read it.
+- The image's healthcheck runs `qbt-rules health` ([CLI Reference](CLI-Reference)): it loads the config as the server does and polls `GET /healthz` on the listen port (default `5000`, `127.0.0.1` when the server binds `0.0.0.0`). Move the port with `QBT_RULES_LISTEN_PORT`; the deprecated `QBT_RULES_SERVER_PORT` alias still works (the server logs a warning).
 
 ### Probes
 

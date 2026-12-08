@@ -6,7 +6,7 @@
 - **What the container resolved:** `docker exec qbt-rules env | grep QBT_RULES_`, and the files in the state directory (`/var/lib/qbt-rules`).
 - **More logging:** `QBT_RULES_LOGGING_LEVEL=DEBUG` and `QBT_RULES_LOGGING_TRACE_MODE=true` on the server (the rules run in its worker, so the CLI's own output never shows them).
 - **Health:** `curl http://127.0.0.1:5000/api/health`: `200` and `"status": "healthy"`, or `503` with an `errors` array naming what's wrong.
-- **Container:** `docker logs qbt-rules`, and `docker inspect --format '{{json .State.Health}}' qbt-rules`. The image's healthcheck polls `/healthz`, which only says the process answers HTTP; `/readyz` says whether the worker and scheduler threads are running, and `/api/health` gives the detail.
+- **Container:** `docker logs qbt-rules`, and `docker inspect --format '{{json .State.Health}}' qbt-rules`. The image's healthcheck (`qbt-rules health`) polls `/healthz`, which only says the process answers HTTP; `/readyz` says whether the worker and scheduler threads are running, and `/api/health` gives the detail.
 
 ### Debugging Commands
 
@@ -126,7 +126,7 @@ docker logs -f qbt-rules
 
 ### Container shows "unhealthy" after changing the port
 
-The image's healthcheck polls `/healthz` on `QBT_RULES_LISTEN_PORT` (default `5000`). `QBT_RULES_SERVER_PORT` is a deprecated alias the server accepts (with a warning at startup) but the healthcheck doesn't read: set `QBT_RULES_LISTEN_PORT` instead.
+The image's healthcheck runs `qbt-rules health`, which reads the config as the server does and polls `/healthz` on the listen port (default `5000`). `QBT_RULES_SERVER_PORT` is a deprecated alias both accept (with a warning at startup); set `QBT_RULES_LISTEN_PORT` instead. When the container shows unhealthy, `docker exec qbt-rules qbt-rules health` prints why.
 
 ### Logged out after upgrading to 0.11
 

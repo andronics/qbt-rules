@@ -20,7 +20,7 @@ RUN --mount=type=bind,source=contrib/system-packages.txt,target=/tmp/system-pack
 
 # Dependencies, then the package, into /opt/venv
 
-COPY --from=ghcr.io/astral-sh/uv:0.13.6 /uv /bin/uv
+COPY --from=ghcr.io/astral-sh/uv:0.13.13 /uv /bin/uv
 
 # From the lock file, compiled, without dev dependencies, with the base image's
 # Python (never a downloaded one)
@@ -96,7 +96,7 @@ RUN chmod 0755 /opt/qbt-rules/bin/qbt-rules
 ENV PATH="/opt/qbt-rules/bin:$PATH"
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD ["python", "-c", "import os, urllib.request; urllib.request.urlopen(f\"http://127.0.0.1:{os.environ.get('QBT_RULES_LISTEN_PORT', '5000')}/healthz\", timeout=4)"]
+    CMD ["/opt/venv/bin/qbt-rules", "health"]
 
 EXPOSE 5000
 VOLUME ["/var/lib/qbt-rules"]
