@@ -27,15 +27,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-<<<<<<< before updating
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-=======
       # uv's cache and the Pythons it installs under $RUNNER_TEMP, as on a GitHub-hosted runner
       # (setup-uv's default on a self-hosted one is $HOME, which outlives the job).
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         env:
           UV_PYTHON_INSTALL_DIR: ${{ runner.temp }}/uv-python-dir
->>>>>>> after updating
         with:
           cache-local-path: ${{ runner.temp }}/setup-uv-cache
           python-version: ${{ matrix.python-version }}
