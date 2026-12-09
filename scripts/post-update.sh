@@ -1,6 +1,8 @@
 #!/bin/sh
 # Template-owned: template-base. After `copier update` (template-update.yml runs it, or
-# you do): base's own migrations, then every scripts/post-update.d/*.sh, in name order
+# you do): first, the template's side in conflicts in template-owned workflows and scripts
+# (scripts/owned-conflicts.py, decision 0011; it never fails), then base's own migrations,
+# then every scripts/post-update.d/*.sh, in name order
 # (a lock refresh, say). Templates number theirs 00-89; a project adds its own as
 # 9N-project-<what>.sh, unmarked, so they run last (decision 0008). Every step must be
 # idempotent and cheap when nothing changed, and never push, tag or call GitHub: the
@@ -9,6 +11,10 @@
 # (unpinned, and maybe missing locally). A missing tool fails, naming it.
 set -eu
 cd "$(dirname "$0")/.."
+
+# Decision 0011: resolve inline conflicts in template-owned workflows and scripts to the
+# template's side first, so the steps below run on clean files. Exits 0; names what it did.
+python3 scripts/owned-conflicts.py
 
 # Decision 0006: .gitleaks.toml became the project's and extends .gitleaks.base.toml. A file
 # from before it says `useDefault = true`: point it at base instead, and drop the lock-file
