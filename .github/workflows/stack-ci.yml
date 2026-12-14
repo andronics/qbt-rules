@@ -140,7 +140,7 @@ jobs:
         run: |
           mkdir -p "$HOME/.local/bin"
           curl -fsSL -o "$HOME/.local/bin/hadolint" \
-            https://github.com/hadolint/hadolint/releases/download/v2.15.1/hadolint-linux-x86_64
+            https://github.com/hadolint/hadolint/releases/download/v2.16.1/hadolint-linux-x86_64
           chmod +x "$HOME/.local/bin/hadolint"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Validate
