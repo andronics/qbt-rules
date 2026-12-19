@@ -9,7 +9,7 @@ The dashboard reuses the exact same data the [JSON API](HTTP-API-Reference) alre
 | Page | Path | Shows |
 |------|------|-------|
 | Overview | `/` | Job counts by status, recent activity, rules summary |
-| Jobs | `/jobs` | Paginated job list, optionally filtered by `?status=` |
+| Jobs | `/jobs` | Paginated job list, optionally filtered by `?status=`, with a form to start a job (see [Starting a Job](#starting-a-job)) |
 | Job detail | `/jobs/<job_id>` | Full job record — status, timing, result, error |
 | Rules | `/rules` | Read-only view of the currently-loaded `rules.yml`, in execution order, with each rule's resolved YAML |
 | Rules editor | `/rules/edit` | Edit `rules.yml` in the browser: validates as you type, saves with conflict detection, keeps previous versions in `.history/` (see [HTTP API Reference](HTTP-API-Reference#rules-editor-endpoints) and [Saving rules.yml](#saving-rulesyml)) |
@@ -35,6 +35,14 @@ Every link, form action, script URL and redirect the dashboard emits is relative
 
 Static files (`/static/...`, the editor's script and the vendored Ace editor) need no login. Pages ask for them with `?v=<version>`, so an upgrade never runs a cached old script; they're served with `Cache-Control: no-cache` and an ETag, so a reload revalidates cheaply.
 
+### Starting a Job
+
+The Jobs page has a "Start a job for context" form: pick a context from the list and press Start. The list is read on every page load from the running config: every context named by a rule's `context:` (a string or a list) and by a `schedule` entry, sorted, without duplicates. Nothing is cached, so a rule saved in the editor shows up on the next load. The form queues the job exactly as `POST /api/execute` and the scheduler do, then takes you to the new job's page.
+
+- The form carries your session's CSRF token; a missing or wrong one is refused with `403` and nothing is queued.
+- A context that is not in the list right now (a crafted request, or a rule removed while the page was open) is refused with `400`.
+- With no context configured, the form is replaced by a note saying so. A job with no context, or a dry run, is still started with the [CLI](CLI-Reference) or the [HTTP API](HTTP-API-Reference).
+
 ### Saving rules.yml
 
 The editor saves `rules.yml` where the server reads it: `/var/lib/qbt-rules/rules.yml`, in the state directory, which the container already gives to `PUID:PGID` (or wherever `rules.file` points). That is why `rules.yml` isn't in `/etc/qbt-rules`: the config directory can stay read-only. With no `rules.yml` yet, the first save creates it. Every save that changes the file keeps the previous version in `/var/lib/qbt-rules/.history/` (the newest 20), and the engine picks the new rules up on its next job, with no restart.
@@ -56,7 +64,7 @@ The rules pages need the running rules config, which `qbt-rules serve` always pr
 
 This is intentionally minimal:
 
-- **No job control.** No canceling jobs from the UI — use the [HTTP API](HTTP-API-Reference) or CLI client (`qbt-rules jobs cancel`, `qbt-rules execute`) for that. Saving rules from the editor can be turned off with `server.editor_enabled: false`.
+- **No job cancelling.** You can start a job from the UI, but not cancel one — use the [HTTP API](HTTP-API-Reference) or CLI client (`qbt-rules jobs cancel`, `qbt-rules execute`) for that. Saving rules from the editor can be turned off with `server.editor_enabled: false`.
 - **No auto-refresh.** Reload the page to see new data; there's no polling/websocket layer.
 - **No historical charts/graphs.** Job counts are current totals, not a time series.
 

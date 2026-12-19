@@ -917,3 +917,89 @@ class TestTimeago:
 
         dt = (datetime.now(UTC) - timedelta(hours=3)).replace(tzinfo=None)
         assert _timeago(dt) == "3 hours ago"
+
+
+class TestStartJob:
+    """POST /jobs: the Jobs page's form queues a job for a configured context."""
+
+    @pytest.fixture
+    def client(
+        self, settings: Config, queue: MagicMock, worker: StubWorker, rules: MagicMock
+    ) -> TestClient:
+        client = make_client(settings, queue, worker, rules)
+        client.get("/jobs", headers=KEY)
+        return client
+
+    def token(self, client: TestClient) -> str:
+        return csrf_of(client.get("/jobs").text)
+
+    def test_the_form_lists_the_configured_contexts(self, client: TestClient) -> None:
+        page = client.get("/jobs").text
+        assert re.findall(r'<option value="([^"]+)">', page) == ["cron", "nightly"]
+        assert 'method="post"' in page
+
+    def test_a_configured_context_queues_a_job_and_shows_it(
+        self, client: TestClient, queue: MagicMock
+    ) -> None:
+        queue.enqueue.return_value = "new-job-1"
+        reply = client.post("/jobs", data={"context": "nightly", "csrf_token": self.token(client)})
+        assert reply.status_code == 303
+        assert reply.headers["location"] == "./jobs/new-job-1"
+        queue.enqueue.assert_called_once_with(context="nightly")
+
+    def test_an_unknown_context_is_a_400_and_queues_nothing(
+        self, client: TestClient, queue: MagicMock
+    ) -> None:
+        reply = client.post("/jobs", data={"context": "nope", "csrf_token": self.token(client)})
+        assert reply.status_code == 400
+        assert "Unknown context" in reply.text
+        queue.enqueue.assert_not_called()
+
+    def test_a_wrong_csrf_token_is_a_403_and_queues_nothing(
+        self, client: TestClient, queue: MagicMock
+    ) -> None:
+        reply = client.post("/jobs", data={"context": "nightly", "csrf_token": "forged"})
+        assert reply.status_code == 403
+        queue.enqueue.assert_not_called()
+
+    def test_without_a_session_it_goes_to_the_login_form(
+        self, settings: Config, queue: MagicMock, worker: StubWorker, rules: MagicMock
+    ) -> None:
+        client = make_client(settings, queue, worker, rules)
+        reply = client.post("/jobs", data={"context": "nightly", "csrf_token": "x"})
+        assert reply.status_code == 302
+        assert "login" in reply.headers["location"]
+        queue.enqueue.assert_not_called()
+
+    def test_with_no_contexts_the_form_gives_way_to_a_note_and_a_post_is_a_400(
+        self, settings: Config, queue: MagicMock, worker: StubWorker, rules: MagicMock
+    ) -> None:
+        rules.get_rules.return_value = [{"id": "r", "context": None}]
+        rules.schedule = []
+        client = make_client(settings, queue, worker, rules)
+        page = client.get("/jobs", headers=KEY).text
+        assert "No contexts are configured" in page
+        assert 'name="context"' not in page
+        reply = client.post("/jobs", data={"context": "", "csrf_token": csrf_of_session(client)})
+        assert reply.status_code == 400
+        queue.enqueue.assert_not_called()
+
+    def test_a_rule_context_list_and_no_rules_config(
+        self, settings: Config, queue: MagicMock, worker: StubWorker, rules: MagicMock
+    ) -> None:
+        rules.get_rules.return_value = [{"id": "r", "context": ["b", "a"]}]
+        rules.schedule = []
+        assert web.configured_contexts(
+            api.Services(queue=cast(QueueManager, queue), worker=worker, rules=cast(Any, rules))
+        ) == ["a", "b"]
+        assert (
+            web.configured_contexts(
+                api.Services(queue=cast(QueueManager, queue), worker=worker, rules=None)
+            )
+            == []
+        )
+
+
+def csrf_of_session(client: TestClient) -> str:
+    """The CSRF token of a client already logged in, taken from any page's form"""
+    return csrf_of(client.get("/login").text)
