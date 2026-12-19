@@ -7,6 +7,18 @@ or PR title instead. See the wiki's Release-Process page.
 Releases up to 0.10.2 were written by the old tag-push release workflow, in the
 [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) format.
 
+## [0.11.6](https://github.com/andronics/qbt-rules/compare/v0.11.5...v0.11.6) (2026-12-19)
+
+
+### ✨ Features
+
+* start a job from the dashboard's Jobs page ([#99](https://github.com/andronics/qbt-rules/issues/99)) ([5028cec](https://github.com/andronics/qbt-rules/commit/5028cec5982485326749c6d35a0a28c79842bd55))
+
+
+### 📚 Documentation
+
+* propose design record 0007 for starting a job from the dashboard ([#98](https://github.com/andronics/qbt-rules/issues/98)) ([ddb842a](https://github.com/andronics/qbt-rules/commit/ddb842a2734e056e966222de0b45e9f6f4dbcb18))
+
 ## [0.11.5](https://github.com/andronics/qbt-rules/compare/v0.11.4...v0.11.5) (2026-12-07)
 
 
