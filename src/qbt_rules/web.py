@@ -306,6 +306,23 @@ async def _form(request: Request) -> dict[str, str]:
     return {k: v[0] for k, v in parse_qs(body, keep_blank_values=True).items()}
 
 
+def configured_contexts(found: api.Services) -> list[str]:
+    """The contexts something refers to now: a rule's ``context`` or a schedule entry's.
+
+    Read from the running rules config on every call (it hot-reloads), sorted and without
+    duplicates. Empty when the app has no rules config. A job with no context is not one of them.
+    """
+    if found.rules is None:
+        return []
+    names: set[str] = {str(e["context"]) for e in found.rules.schedule if e.get("context")}
+    for rule in found.rules.get_rules():
+        value = rule.get("context")
+        for item in value if isinstance(value, list) else [value]:
+            if item:
+                names.add(str(item))
+    return sorted(names)
+
+
 def register(app: FastAPI, metrics_on: bool) -> None:
     """Add the dashboard's pages, the login form, /static and (when on) /metrics to ``app``."""
 
@@ -366,23 +383,53 @@ def register(app: FastAPI, metrics_on: bool) -> None:
             rules_summary=rules_summary,
         )
 
-    @app.get("/jobs", dependencies=Page, include_in_schema=False)
-    def dashboard_jobs(request: Request) -> Response:
-        """Paginated job list, optionally filtered by status"""
-        queue = api.services(request).queue
+    def jobs_page(
+        request: Request, status_code: int = 200, start_error: str | None = None
+    ) -> Response:
+        found = api.services(request)
+        queue = found.queue
         status = request.query_params.get("status") or None
         limit = _int_param(request, "limit", 50) or 50
         offset = _int_param(request, "offset", 0)
         return render(
             request,
             "jobs.html",
+            status_code=status_code,
             active="jobs",
             jobs=queue.list_jobs(status=status, limit=limit, offset=offset),
             total=queue.count_jobs(status=status),
             limit=limit,
             offset=offset,
             status=status,
+            contexts=configured_contexts(found),
+            start_error=start_error,
         )
+
+    @app.get("/jobs", dependencies=Page, include_in_schema=False)
+    def dashboard_jobs(request: Request) -> Response:
+        """Paginated job list, optionally filtered by status, with the start-a-job form"""
+        return jobs_page(request)
+
+    @app.post("/jobs", dependencies=Page, include_in_schema=False)
+    async def dashboard_start_job(request: Request) -> Response:
+        """Queue a job for one of the configured contexts, then show it.
+
+        The same ``queue.enqueue`` the API's /api/execute and the scheduler call. The session
+        rides on a cookie, so the form's CSRF token is checked first (403); a context that is not
+        configured right now is a 400, and nothing is queued in either case.
+        """
+        form = await _form(request)
+        if not sessions.csrf_ok(request.session, form.get("csrf_token")):
+            return jobs_page(request, 403, "The form expired. Reload the page and try again.")
+        found = api.services(request)
+        context = form.get("context", "")
+        if context not in configured_contexts(found):
+            return jobs_page(request, 400, "Unknown context. Choose one from the list.")
+        job_id = found.queue.enqueue(context=context)
+        logger.info(f"Job queued from the dashboard: {job_id} (context={context})")
+        response = redirect(request, f"/jobs/{job_id}")
+        response.status_code = 303  # the result is a page to GET, not to re-POST
+        return response
 
     @app.get("/jobs/{job_id}", dependencies=Page, include_in_schema=False)
     def dashboard_job_detail(request: Request, job_id: str) -> Response:
