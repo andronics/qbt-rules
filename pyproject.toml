@@ -10,7 +10,7 @@ dependencies = [
     "interpose @ git+https://github.com/metalayerlab/interpose@v0.5.0",
     "pyyaml>=6.0.4",
     "typer>=0.29.3",
-    "fastapi>=0.165.1",
+    "fastapi>=0.167.0",
     # cap: opentelemetry-api 1.46.0 makes FastAPI requests raise TypeError from get_logger.
     # lift when: opentelemetry-api 1.46.0 is yanked on PyPI, or review on 2027-06-01. since: 2026-12-04
     "opentelemetry-api!=1.46.0",
