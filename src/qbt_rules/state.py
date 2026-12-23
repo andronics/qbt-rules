@@ -257,7 +257,7 @@ class StateDB:
         return self.revision() == 0
 
     def is_empty_or_unmigrated(self) -> bool:
-        """Empty, or with no tables yet (a file that was never migrated); writes nothing"""
+        """Missing, empty, or with no tables yet (never migrated); writes nothing"""
         return self.check_schema() == 0 or self.is_empty()
 
     def load(self) -> dict[str, Any]:
@@ -432,6 +432,31 @@ def import_rules_text(db: StateDB, text: str, *, where: str, actor: str, source:
         raise RulesImportError(f"{where}: {e}") from None
 
 
+def _pending_import(db: StateDB, rules_file: Path) -> tuple[str, dict[str, Any]] | None:
+    """rules.yml's text and ruleset when a start would import it, checked; writes nothing"""
+    db.check_schema()
+    if not (rules_file.is_file() and db.is_empty_or_unmigrated()):
+        return None
+    try:
+        text = rules_file.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as e:
+        raise RulesImportError(f"cannot read {rules_file} to import it: {e}") from None
+    raw = parse_rules_text(text, str(rules_file))
+    try:
+        check_storable(raw)
+    except RulesImportError as e:
+        raise RulesImportError(f"{rules_file}: {e}") from None
+    return text, raw
+
+
+def preflight_state(path: Path, rules_file: Path) -> None:
+    """
+    Raise what open_state would (a newer schema, a rules.yml that would not import) without
+    creating or writing anything: `qbt-rules serve` checks this before the server starts
+    """
+    _pending_import(StateDB(path), rules_file)
+
+
 def open_state(path: Path, rules_file: Path) -> StateDB:
     """
     Open (and migrate) the state database at start, importing rules.yml once
@@ -446,25 +471,12 @@ def open_state(path: Path, rules_file: Path) -> StateDB:
         RulesImportError: rules.yml would not load; nothing is created or changed
     """
     db = StateDB(path)
-    db.check_schema()
-    fresh = not path.exists()
-
-    text: str | None = None
-    raw: dict[str, Any] = {}
-    if (fresh or db.is_empty_or_unmigrated()) and rules_file.is_file():
-        try:
-            text = rules_file.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError) as e:
-            raise RulesImportError(f"cannot read {rules_file} to import it: {e}") from None
-        # Validated before the database is even created, so a refused import leaves no trace
-        raw = parse_rules_text(text, str(rules_file))
-        try:
-            check_storable(raw)
-        except RulesImportError as e:
-            raise RulesImportError(f"{rules_file}: {e}") from None
+    # Validated before the database is even created, so a refused import leaves no trace
+    pending = _pending_import(db, rules_file)
     db.migrate()
-    if text is None or not db.is_empty():
+    if pending is None or not db.is_empty():
         return db
+    text, raw = pending
 
     marker = rules_file.with_name(rules_file.name + IMPORTED_SUFFIX)
     revision = db.replace(raw, actor="import", source="import", original_text=text)

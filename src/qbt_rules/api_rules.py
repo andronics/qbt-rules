@@ -1,5 +1,12 @@
 """The rules editor's JSON API (the dashboard's /rules/edit page calls it; scripts can too).
 
+On the state database (record 0009, point 4), which is how the server runs: the source is the
+ruleset's YAML export and its ETag the revision number; a save replaces the whole ruleset from
+the text as one new revision (validated first, refused with 412 if the revision moved, the
+text kept with the revision); the history is the earlier revisions. `PUT /api/rules/source`
+is deprecated: the Studio's structured edits replace it (record 0011).
+
+A Config built without a state database (an embedding caller) keeps the file editor below.
 rules.yml is edited as text: the browser sends the whole file and the server writes exactly
 those bytes, so comments, ordering and formatting all survive. Every write carries the ETag of
 the version it was edited from (If-Match) and is refused with 412 if the file has changed
@@ -15,6 +22,8 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import sqlite3
 from typing import Any
 
 from fastapi import APIRouter, Request
@@ -41,6 +50,13 @@ from qbt_rules.config_store import (
     redacted_config_view,
 )
 from qbt_rules.rules_validation import validate_rules_text
+from qbt_rules.state import (
+    RevisionConflictError,
+    RulesImportError,
+    StateDB,
+    export_yaml,
+    parse_rules_text,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -84,6 +100,41 @@ def _editor_state(request: Request, store: EditableFile) -> dict[str, Any]:
         }
     ok, reason = store.writable()
     return {"editable": ok, "readonly_reason": reason}
+
+
+def _db_editor_state(request: Request, db: StateDB) -> dict[str, Any]:
+    """Whether the ruleset can be saved from the editor right now, and why not"""
+    if not request.app.state.config.editor_enabled:
+        return {
+            "editable": False,
+            "readonly_reason": "Saving is turned off (server.editor_enabled: false)",
+        }
+    target = db.path if db.path.exists() else db.path.parent
+    if not os.access(target, os.W_OK):
+        return {"editable": False, "readonly_reason": f"{target} is not writable by the server"}
+    return {"editable": True, "readonly_reason": None}
+
+
+def _db_snapshot(db: StateDB) -> dict[str, Any]:
+    """The ruleset as the file editor's snapshot: YAML export, revision as ETag"""
+    revision, raw = db.load_with_revision()
+    text = export_yaml(raw) if revision else ""
+    modified_at = db.revisions()[0]["created_at"] if revision else None
+    return {
+        "content": text,
+        "etag": str(revision),
+        "modified_at": modified_at,
+        "size": len(text.encode("utf-8")),
+    }
+
+
+def _revision_content(db: StateDB, revision: int) -> str | None:
+    """A revision as text: what it was saved or imported from, else its export"""
+    text = db.revision_text(revision)
+    if text is not None:
+        return text
+    snapshot = db.revision_snapshot(revision)
+    return None if snapshot is None else export_yaml(snapshot)
 
 
 def _strip_etag(value: object) -> str | None:
@@ -143,7 +194,15 @@ async def _content(request: Request) -> tuple[str, dict[str, Any]]:
     responses={**error_responses(503), **AUTH_ERRORS},
 )
 def rules_source(request: Request) -> CompatJSONResponse:
-    """The ETag (also in the `ETag` header) is what a save sends back as If-Match."""
+    """The ETag (also in the `ETag` header) is what a save sends back as If-Match. On the
+    state database the content is the ruleset's YAML export and the ETag its revision."""
+    db = _rules(request).state
+    if db is not None:
+        current = _db_snapshot(db)
+        return CompatJSONResponse(
+            {**current, "path": str(db.path), **_db_editor_state(request, db)},
+            headers={"ETag": f'"{current["etag"]}"', "Cache-Control": "no-store"},
+        )
     store = _store(request)
     snapshot = store.read()
     return CompatJSONResponse(
@@ -179,11 +238,89 @@ async def rules_validate(request: Request) -> CompatJSONResponse:
 )
 async def rules_save(request: Request) -> CompatJSONResponse:
     """Send the ETag the edit started from as `If-Match` (or `etag` in the body). 200 when
-    saved or unchanged; the new ETag is in the body and the `ETag` header."""
+    saved or unchanged; the new ETag is in the body and the `ETag` header. On the state
+    database a save replaces the whole ruleset as one revision. Deprecated: the Studio's
+    structured edits replace it."""
+    db = _rules(request).state
+    if db is not None:
+        content, body = await _content(request)
+        return await run_in_threadpool(_save_db, request, db, content, body)
     store = _store(request)
     content, body = await _content(request)
     # The validation and the file write block: off the event loop
     return await run_in_threadpool(_save, request, store, content, body)
+
+
+def _if_match(request: Request, body: dict[str, Any]) -> str:
+    if_match = _strip_etag(request.headers.get("If-Match")) or _strip_etag(body.get("etag"))
+    if not if_match:
+        raise ApiError(
+            428,
+            "Send the ETag from GET /api/rules/source as If-Match, so a save cannot overwrite "
+            "changes made since",
+        )
+    return if_match
+
+
+def _save_db(
+    request: Request, db: StateDB, content: str, body: dict[str, Any]
+) -> CompatJSONResponse:
+    state = _db_editor_state(request, db)
+    if not state["editable"]:
+        raise ApiError(403, state["readonly_reason"])
+    if_match = _if_match(request, body)
+
+    def conflict() -> ApiError:
+        return ApiError(
+            412, "The rules changed since you opened them", {"current": _db_snapshot(db)}
+        )
+
+    if not if_match.isdigit():
+        raise conflict()
+    validation = validate_rules_text(content)
+    if not validation["valid"]:
+        raise ApiError(
+            422,
+            f"rules.yml has {validation['counts']['error']} error(s) -- not saved",
+            {"validation": validation},
+        )
+    raw = parse_rules_text(content, "rules.yml")
+
+    revision, current = db.load_with_revision()
+    if int(if_match) != revision:
+        raise conflict()
+    changed = raw != current
+    if changed:
+        try:
+            revision = db.replace(
+                raw,
+                actor="editor",
+                source="editor",
+                original_text=content,
+                if_revision=revision,
+            )
+        except RevisionConflictError:
+            raise conflict() from None
+        except RulesImportError as e:
+            raise ApiError(422, f"Not saved: {e}", {"validation": validation}) from None
+        except sqlite3.Error as e:
+            raise ApiError(403, f"{db.path} could not be written: {e}") from None
+        try:
+            _rules(request).reload_rules(force=True)
+        except Exception as e:
+            logger.warning(f"Saved the rules but reloading them failed: {e}")
+
+    saved = _db_snapshot(db)
+    return CompatJSONResponse(
+        {
+            "saved": changed,
+            "etag": saved["etag"],
+            "modified_at": saved["modified_at"],
+            "size": saved["size"],
+            "validation": validation,
+        },
+        headers={"ETag": f'"{saved["etag"]}"'},
+    )
 
 
 def _save(
@@ -244,8 +381,21 @@ def _save(
     responses={**error_responses(503), **AUTH_ERRORS},
 )
 def rules_history(request: Request) -> CompatJSONResponse:
-    """The versions editor saves replaced."""
-    return CompatJSONResponse({"versions": _store(request).history()})
+    """The versions editor saves replaced: on the state database, every earlier revision."""
+    db = _rules(request).state
+    if db is None:
+        return CompatJSONResponse({"versions": _store(request).history()})
+    versions = []
+    for entry in db.revisions()[1:]:
+        content = _revision_content(db, entry["revision"]) or ""
+        versions.append(
+            {
+                "id": str(entry["revision"]),
+                "saved_at": entry["created_at"],
+                "size": len(content.encode("utf-8")),
+            }
+        )
+    return CompatJSONResponse({"versions": versions})
 
 
 @router.get(
@@ -256,6 +406,12 @@ def rules_history(request: Request) -> CompatJSONResponse:
 )
 def rules_history_version(request: Request, version_id: str) -> CompatJSONResponse:
     """Restore it by saving it."""
+    db = _rules(request).state
+    if db is not None:
+        found = _revision_content(db, int(version_id)) if version_id.isdigit() else None
+        if found is None:
+            raise ApiError(404, f"No saved version {version_id}")
+        return CompatJSONResponse({"id": version_id, "content": found})
     content = _store(request).read_version(version_id)
     if content is None:
         raise ApiError(404, f"No saved version {version_id}")

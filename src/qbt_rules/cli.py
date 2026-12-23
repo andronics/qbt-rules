@@ -151,10 +151,17 @@ def serve(config: ConfigOption = None) -> None:
     # an unknown key or variable, a schedule variable past the end of the list
     for warning in cfg.warnings:
         logger.warning(f"Configuration: {warning}")
+    from qbt_rules.state import StateError, preflight_state
+
     try:
+        # A newer state database, or a rules.yml the first start would import and can't: one
+        # line and exit 2 before anything starts, and nothing written (record 0009, point 8)
+        preflight_state(cfg.state_path, cfg.rules_file)
         server.serve(cfg)
-    except ConfigError as e:
+    except (ConfigError, StateError) as e:
         _fail(str(e), EXIT_USAGE)
+    except sqlite3.Error as e:
+        _fail(f"{cfg.state_path}: {e}", EXIT_USAGE)
 
 
 # A server bound to every interface is asked on loopback.
@@ -285,13 +292,26 @@ def validate(
 
 @rules_app.command("list")
 def list_rules(json_output: JsonOption = False, config: ConfigOption = None) -> None:
-    """List the rules in the order they run (file order), with their $refs resolved."""
+    """List the rules in the order they run, with their $refs resolved.
+
+    From the state database (state.path); before the first start has imported rules.yml, from
+    rules.yml.
+    """
     from qbt_rules.config_loader import Config as RulesConfig
     from qbt_rules.errors import QBittorrentError
+    from qbt_rules.state import StateDB, StateError
 
     cfg = _load(config)
+    db = StateDB(cfg.state_path)
     try:
-        rules = RulesConfig(cfg).get_rules()
+        # The database once it holds rules; before the first start, the rules.yml it will import
+        state = None if db.is_empty_or_unmigrated() else db
+        rules_config = RulesConfig(cfg, state=state)
+        rules = rules_config.get_rules()
+    except StateError as e:
+        _fail(str(e), EXIT_USAGE)
+    except sqlite3.Error as e:
+        _fail(f"{cfg.state_path}: {e}", EXIT_USAGE)
     except QBittorrentError as e:
         _fail(f"{e}\nRun `qbt-rules validate` for every problem with line numbers.")
 
@@ -299,7 +319,8 @@ def list_rules(json_output: JsonOption = False, config: ConfigOption = None) -> 
         cli_ui.print_json(rules)
         return
     if not rules:
-        cli_ui.print_message(f"No rules defined in {cfg.rules_file}")
+        where = cfg.state_path if rules_config.state is not None else cfg.rules_file
+        cli_ui.print_message(f"No rules defined in {where}")
         return
     rows = []
     for index, rule in enumerate(rules, 1):
@@ -367,10 +388,9 @@ def import_rules(
 ) -> None:
     """Replace every rule and ref in the state database (state.path) with a rules.yml.
 
-    One new revision, which keeps the file's text. The server does not read the state database
-    yet: it still runs rules.yml until a later release switches it over (record 0009). A file
-    that fails validation (as `qbt-rules validate` checks it) changes nothing and exits 2, as
-    does a database with a newer schema than this version knows.
+    One new revision, which keeps the file's text; the running server picks it up on its next
+    job. A file that fails validation (as `qbt-rules validate` checks it) changes nothing and
+    exits 2, as does a database with a newer schema than this version knows.
     """
     from qbt_rules.state import (
         StateDB,

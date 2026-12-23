@@ -615,7 +615,7 @@
           "rules"
         ],
         "summary": "rules.yml as text, with its ETag",
-        "description": "The ETag (also in the `ETag` header) is what a save sends back as If-Match.",
+        "description": "The ETag (also in the `ETag` header) is what a save sends back as If-Match. On the\nstate database the content is the ruleset's YAML export and the ETag its revision.",
         "operationId": "rules_source_api_rules_source_get",
         "responses": {
           "200": {
@@ -663,7 +663,7 @@
           "rules"
         ],
         "summary": "Save rules.yml",
-        "description": "Send the ETag the edit started from as `If-Match` (or `etag` in the body). 200 when\nsaved or unchanged; the new ETag is in the body and the `ETag` header.",
+        "description": "Send the ETag the edit started from as `If-Match` (or `etag` in the body). 200 when\nsaved or unchanged; the new ETag is in the body and the `ETag` header. On the state\ndatabase a save replaces the whole ruleset as one revision. Deprecated: the Studio's\nstructured edits replace it.",
         "operationId": "rules_save_api_rules_source_put",
         "requestBody": {
           "content": {
@@ -921,7 +921,7 @@
           "rules"
         ],
         "summary": "Previous versions of rules.yml, newest first",
-        "description": "The versions editor saves replaced.",
+        "description": "The versions editor saves replaced: on the state database, every earlier revision.",
         "operationId": "rules_history_api_rules_history_get",
         "responses": {
           "200": {
