@@ -55,6 +55,7 @@ Generated from the code: don't edit the table, run `uv run scripts/gen-wiki.py`.
 | `state_dir` | `QBT_RULES_STATE_DIR` | `/var/lib/qbt-rules` | Directory for state: `rules.yml`, the SQLite job database and the rules editor's history (`.history/`). Must be writable. |
 | `dry_run` | `QBT_RULES_DRY_RUN` | `False` | Log what rules would do without doing it. Replaces 0.10.x's `engine.dry_run`. |
 | `rules.file` | `QBT_RULES_RULES_FILE` | *(none)* | The rules file. Empty: `rules.yml` in `state_dir` (`/var/lib/qbt-rules/rules.yml`). A relative path is relative to `state_dir`. It must be writable for the dashboard's editor to save it. |
+| `state.path` | `QBT_RULES_STATE_PATH` | *(none)* | The state database (SQLite): the rules and their revisions. Empty: `state.db` in `state_dir`. A relative path is relative to `state_dir`. Read at start only. |
 | `server.api_key` | `QBT_RULES_SERVER_API_KEY` | *(none)* | Key for the HTTP API and the dashboard login (`openssl rand -hex 32`). Unset, the server starts but refuses every authenticated request, and `/api/health` says so. 🔒 Secret: use the `_FILE` variant. |
 | `server.workers` | `QBT_RULES_SERVER_WORKERS` | `1` | Must be 1: the server is one process, so its worker and scheduler run once. Kept so a 0.10.x config that sets it to 1 still loads. |
 | `server.editor_enabled` | `QBT_RULES_SERVER_EDITOR_ENABLED` | `True` | Allow saving `rules.yml` from the dashboard's rules editor. `false` keeps it read-only. |
