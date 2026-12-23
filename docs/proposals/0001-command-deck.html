@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>0001 Command Deck – qbt-rules mockup</title>
+<style>
+:root{--bg:#07090e;--p:#0e121b;--p2:#141a26;--line:#1f2736;--fg:#e6ebf5;--dim:#98a3ba;--mut:#5d6882;--cy:#22d3ee;--vi:#8b5cf6;--ok:#34d399;--wa:#fbbf24;--er:#fb7185;--mono:ui-monospace,"JetBrains Mono",Consolas,monospace;--ui:Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(1200px 600px at 80% -10%,#14203a 0,transparent 60%),var(--bg);color:var(--fg);font:14px/1.45 var(--ui);min-height:100vh;display:flex}
+.rail{width:64px;background:var(--p);border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;gap:6px;padding:14px 0;position:sticky;top:0;height:100vh}
+.logo{width:34px;height:34px;border-radius:10px;background:conic-gradient(from 200deg,var(--cy),var(--vi),var(--cy));box-shadow:0 0 18px #22d3ee55;margin-bottom:14px}
+.rail button{all:unset;cursor:pointer;width:42px;height:42px;border-radius:12px;display:grid;place-items:center;color:var(--mut);position:relative;transition:.2s}
+.rail button:hover{color:var(--fg);background:var(--p2)}.rail button.on{color:var(--cy);background:#22d3ee14;box-shadow:inset 0 0 0 1px #22d3ee40}
+.rail button.on::before{content:"";position:absolute;left:-11px;width:3px;height:20px;border-radius:3px;background:var(--cy);box-shadow:0 0 10px var(--cy)}
+.rail svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.rail button span{position:absolute;left:54px;background:var(--p2);border:1px solid var(--line);padding:3px 8px;border-radius:6px;font-size:12px;opacity:0;pointer-events:none;white-space:nowrap;transition:.15s;z-index:9}.rail button:hover span{opacity:1}
+.main{flex:1;min-width:0}
+.top{display:flex;align-items:center;gap:18px;padding:14px 28px;border-bottom:1px solid var(--line);backdrop-filter:blur(8px);position:sticky;top:0;z-index:5;background:#07090ecc}
+.top h1{font-size:15px;margin:0;letter-spacing:.04em;font-weight:600}.top .ver{font:12px var(--mono);color:var(--mut)}
+.pill{display:flex;align-items:center;gap:8px;font:12px var(--mono);color:var(--dim);padding:5px 11px;border:1px solid var(--line);border-radius:99px;background:var(--p)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 0 #34d39966;animation:pulse 2s infinite}@keyframes pulse{70%{box-shadow:0 0 0 8px #34d39900}}
+.sp{flex:1}.btn{all:unset;cursor:pointer;padding:7px 14px;border-radius:9px;font-weight:600;font-size:13px;background:linear-gradient(135deg,var(--cy),#3b82f6);color:#02121a;box-shadow:0 0 20px #22d3ee33;transition:.2s}.btn:hover{transform:translateY(-1px);box-shadow:0 0 28px #22d3ee66}
+.view{display:none;padding:24px 28px 60px;animation:in .35s ease}.view.on{display:block}@keyframes in{from{opacity:0;transform:translateY(8px)}}
+.grid{display:grid;gap:16px}.kpis{grid-template-columns:repeat(4,1fr)}
+.card{background:linear-gradient(180deg,var(--p2),var(--p));border:1px solid var(--line);border-radius:16px;padding:18px;position:relative;overflow:hidden}
+.card h3{margin:0 0 12px;gap:8px;flex-wrap:wrap;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--mut);font-weight:600;display:flex;justify-content:space-between}
+.kpi>:not(svg){position:relative;z-index:1}.kpi .v{font:600 34px var(--mono);letter-spacing:-.02em}.kpi .d{font:12px var(--mono);margin-top:2px}.kpi svg{position:absolute;right:0;bottom:0;width:60%;height:55%;opacity:.9}
+.kpi::after{content:"";position:absolute;inset:auto -20% -60% 30%;height:100%;background:radial-gradient(closest-side,var(--c,#22d3ee)33,transparent);pointer-events:none}
+.two{grid-template-columns:2fr 1fr;margin-top:16px}.three{grid-template-columns:2fr 1fr;margin-top:16px}
+.legend{display:flex;gap:14px;font:12px var(--mono);color:var(--dim)}.legend i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px}
+#area{width:100%;height:230px;display:block}.tip{position:absolute;pointer-events:none;background:#0b0f18f0;border:1px solid var(--line);border-radius:8px;padding:6px 10px;font:12px var(--mono);display:none;z-index:4}
+.pipe{display:flex;align-items:center;gap:0;margin-top:6px}.stage{flex:1;text-align:center}.stage b{display:block;font:600 26px var(--mono)}.stage small{color:var(--mut);font-size:11px;letter-spacing:.1em;text-transform:uppercase}
+.conn{flex:1.2;height:2px;background:repeating-linear-gradient(90deg,var(--cy) 0 6px,transparent 6px 14px);background-size:14px 2px;animation:flow 1s linear infinite;opacity:.7}@keyframes flow{to{background-position:14px 0}}
+.feed{list-style:none;margin:0;padding:0;font:12.5px var(--mono)}.feed li{display:flex;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);animation:in .4s}.feed time{color:var(--mut);width:52px;flex:none}.feed .tag{flex:none;align-self:flex-start}.feed li:last-child{border:0}
+.tag{padding:1px 8px;border-radius:99px;font:600 11px var(--mono)}.t-ok{background:#34d39918;color:var(--ok)}.t-er{background:#fb718518;color:var(--er)}.t-wa{background:#fbbf2418;color:var(--wa)}.t-mu{background:#5d688218;color:var(--dim)}
+.chips{display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap}.chip{all:unset;cursor:pointer;padding:5px 13px;border:1px solid var(--line);border-radius:99px;font:12px var(--mono);color:var(--dim);transition:.2s}.chip.on,.chip:hover{border-color:var(--cy);color:var(--cy);background:#22d3ee10}
+#jobs .card{overflow-x:auto}table{width:100%;min-width:640px;border-collapse:collapse}th{font:600 11px var(--ui);letter-spacing:.12em;text-transform:uppercase;color:var(--mut);text-align:left;padding:8px 12px}td{white-space:nowrap;padding:11px 12px;border-top:1px solid var(--line);font:13px var(--mono)}tbody tr{cursor:pointer;transition:.15s}tbody tr:hover{background:#22d3ee0c}
+.bar{height:5px;background:var(--line);border-radius:5px;width:110px;overflow:hidden}.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--cy),var(--vi));border-radius:5px}
+.scrim{position:fixed;inset:0;background:#02040a99;backdrop-filter:blur(2px);opacity:0;pointer-events:none;transition:.3s;z-index:19}.scrim.on{opacity:1;pointer-events:auto}.drawer{position:fixed;top:0;right:0;width:420px;max-width:100%;height:100vh;background:var(--p);border-left:1px solid var(--line);padding:26px;transform:translateX(105%);transition:.35s cubic-bezier(.2,.8,.2,1);z-index:20;box-shadow:-30px 0 60px #000a;overflow:auto}.drawer.on{transform:none}
+.drawer h2{font:600 18px var(--mono);margin:0 0 4px}.x{all:unset;cursor:pointer;position:absolute;right:20px;top:20px;color:var(--mut);font-size:20px}
+.tl{margin:20px 0;border-left:2px solid var(--line);padding-left:18px}.tl div{position:relative;padding:0 0 18px;font-size:13px}.tl div::before{content:"";position:absolute;left:-24px;top:4px;width:10px;height:10px;border-radius:50%;background:var(--c,var(--cy));box-shadow:0 0 10px var(--c,var(--cy))}.tl small{display:block;color:var(--mut);font:11px var(--mono)}
+pre{background:#05070b;border:1px solid var(--line);border-radius:10px;padding:12px;font:12px/1.6 var(--mono);color:var(--dim);overflow:auto}.k{color:var(--vi)}.s{color:var(--ok)}
+.rule{display:grid;grid-template-columns:auto 1fr auto;gap:16px;align-items:center;margin-bottom:12px;cursor:default}.rule .n{font:600 12px var(--mono);color:var(--mut)}.rule h4{margin:0 0 8px;font-size:15px}
+.cnd{display:flex;gap:6px;flex-wrap:wrap;align-items:center;font:12px var(--mono)}.cnd span{padding:3px 9px;border-radius:7px;background:#22d3ee12;border:1px solid #22d3ee30;color:var(--cy)}.cnd em{font-style:normal;color:var(--mut)}.cnd .a{background:#34d39912;border-color:#34d39930;color:var(--ok)}.cnd .g{background:#8b5cf612;border-color:#8b5cf640;color:#b69cff}
+.sw{width:42px;height:24px;border-radius:99px;background:var(--line);position:relative;cursor:pointer;transition:.25s;border:0}.sw::after{content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:.25s}.sw.on{background:var(--cy);box-shadow:0 0 14px #22d3ee66}.sw.on::after{left:21px}
+.donut{display:flex;align-items:center;gap:20px}.donut svg{width:150px;flex:none}.donut ul{list-style:none;margin:0;padding:0;font:12.5px var(--mono);display:grid;gap:7px}.donut li i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:8px}
+@media(max-width:900px){.kpis{grid-template-columns:1fr 1fr}.two,.three{grid-template-columns:1fr}}
+@media(max-width:700px){body{display:block;padding-bottom:68px}.rail{position:fixed;top:auto;bottom:0;left:0;right:0;width:auto;height:60px;flex-direction:row;justify-content:center;gap:28px;padding:0;border-right:0;border-top:1px solid var(--line);z-index:15}.logo,.rail button span{display:none}.rail button.on::before{left:auto;top:-9px;width:20px;height:3px}
+.top{padding:12px 16px;flex-wrap:wrap;gap:8px}.top .sp{display:none}.top .ver{margin-right:auto}.pill{font-size:11px;padding:4px 9px}.view{padding:16px 16px 40px}.kpi .v{font-size:28px}.kpi .d{font-size:11px}.kpi svg{height:40%;width:55%;opacity:.5}.pipe .stage b{font-size:20px}.donut{flex-wrap:wrap}.card{padding:14px}.drawer{width:100%}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style></head><body>
+<nav class="rail">
+ <div class="logo"></div>
+ <button class="on" data-v="ov"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span>Overview</span></button>
+ <button data-v="jobs"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span>Jobs</span></button>
+ <button data-v="rules"><svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.5 6H14a4 4 0 0 1 4 4v5.5"/></svg><span>Rules</span></button>
+</nav>
+<div class="main">
+<header class="top"><h1>QBT·RULES</h1><span class="ver">v0.11.6</span><span class="sp"></span>
+ <span class="pill"><i class="dot"></i>qBittorrent connected · 4.6.7</span><span class="pill">worker 1/1 · idle</span><button class="btn" id="start">▶ Start job</button></header>
+
+<section class="view on" id="ov">
+ <div class="grid kpis">
+  <div class="card kpi" style="--c:#fbbf24"><h3>Pending</h3><div class="v">3</div><div class="d" style="color:var(--wa)">▲ 2 vs 1h ago</div><svg id="s1" viewBox="0 0 100 40" preserveAspectRatio="none"></svg></div>
+  <div class="card kpi" style="--c:#22d3ee"><h3>Processing</h3><div class="v">1</div><div class="d" style="color:var(--cy)">context: on_added</div><svg id="s2" viewBox="0 0 100 40" preserveAspectRatio="none"></svg></div>
+  <div class="card kpi" style="--c:#34d399"><h3>Completed · 24h</h3><div class="v">1,284</div><div class="d" style="color:var(--ok)">▲ 12.4%</div><svg id="s3" viewBox="0 0 100 40" preserveAspectRatio="none"></svg></div>
+  <div class="card kpi" style="--c:#fb7185"><h3>Failed · 24h</h3><div class="v">7</div><div class="d" style="color:var(--er)">0.5% error rate</div><svg id="s4" viewBox="0 0 100 40" preserveAspectRatio="none"></svg></div>
+ </div>
+ <div class="grid two">
+  <div class="card"><h3>Throughput · last 24h <span class="legend"><span><i style="background:var(--cy)"></i>completed</span><span><i style="background:var(--er)"></i>failed</span></span></h3><svg id="area" height="230" role="img" aria-label="Completed and failed jobs per hour, last 24 hours"></svg><div class="tip" id="tip"></div></div>
+  <div class="card"><h3>Queue pipeline</h3>
+   <div class="pipe"><div class="stage"><b style="color:var(--wa)">3</b><small>pending</small></div><div class="conn"></div><div class="stage"><b style="color:var(--cy)">1</b><small>running</small></div><div class="conn"></div><div class="stage"><b style="color:var(--ok)">1,284</b><small>done</small></div></div>
+   <h3 style="margin-top:26px">By status</h3>
+   <div class="donut"><svg id="donut" viewBox="0 0 100 100"></svg><ul><li><i style="background:var(--ok)"></i>completed 96.1%</li><li><i style="background:var(--er)"></i>failed 0.5%</li><li><i style="background:var(--wa)"></i>pending 0.2%</li><li><i style="background:var(--mut)"></i>cancelled 3.2%</li></ul></div></div>
+ </div>
+ <div class="grid three">
+  <div class="card"><h3>Live activity</h3><ul class="feed" id="feed"></ul></div>
+  <div class="card"><h3>Top rules · 24h</h3><div id="top"></div></div>
+ </div>
+</section>
+
+<section class="view" id="jobs">
+ <div class="chips" id="chips"><button class="chip on" data-f="">All</button><button class="chip" data-f="completed">Completed</button><button class="chip" data-f="failed">Failed</button><button class="chip" data-f="pending">Pending</button><button class="chip" data-f="processing">Processing</button></div>
+ <div class="card" style="padding:6px 8px"><table><thead><tr><th>Job</th><th>Status</th><th>Context</th><th>Progress</th><th>Duration</th><th>Created</th></tr></thead><tbody id="jt"></tbody></table></div>
+</section>
+
+<section class="view" id="rules">
+ <div class="chips" id="rchips"><button class="chip on" data-f="">All 6</button><button class="chip" data-f="1">Enabled 5</button><button class="chip" data-f="0">Disabled 1</button><span class="sp"></span><button class="btn" title="Opens the existing YAML editor (not mocked)" aria-disabled="true">✎ Edit YAML</button></div>
+ <div id="rl"></div>
+</section>
+</div>
+
+<div class="scrim" id="sc"></div><aside class="drawer" id="dr"><button class="x" id="dx">×</button><h2 id="dh"></h2><div id="db"></div></aside>
+<script>
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+$$('.rail button').forEach(b=>b.onclick=()=>{$$('.rail button').forEach(x=>x.classList.toggle('on',x===b));$$('.view').forEach(v=>v.classList.toggle('on',v.id===b.dataset.v))});
+$('#start').onclick=()=>{$$('.rail button')[1].click()};
+// sparklines
+[['s1','#fbbf24'],['s2','#22d3ee'],['s3','#34d399'],['s4','#fb7185']].forEach(([id,c])=>{const pts=Array.from({length:16},(_,i)=>20+Math.sin(i/2.2+id.length)*10+rnd()*8);const d=pts.map((y,i)=>`${i*100/15},${40-y*.85}`);
+ $('#'+id).innerHTML=`<defs><linearGradient id="g${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c}" stop-opacity=".4"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></linearGradient></defs><polyline points="0,40 ${d.join(' ')} 100,40" fill="url(#g${id})"/><polyline points="${d.join(' ')}" fill="none" stroke="${c}" stroke-width="1.2" vector-effect="non-scaling-stroke"/>`});
+// area chart
+const H=24,ok=Array.from({length:H},(_,i)=>40+Math.sin(i/3)*22+rnd()*18),er=ok.map(v=>rnd()*v*.07);
+let W=800;const X=i=>28+i*((W-44)/(H-1)),Y=v=>210-v*2.6;
+const line=a=>a.map((v,i)=>`${X(i)},${Y(v)}`).join(' ');
+const area=$('#area'),tip=$('#tip');
+function drawArea(){W=Math.max(280,area.getBoundingClientRect().width);area.setAttribute('viewBox',`0 0 ${W} 230`);
+ let grid='';for(let g=0;g<=4;g++){const y=210-g*45;grid+=`<line x1="28" x2="${W-16}" y1="${y}" y2="${y}" stroke="#1f2736" stroke-dasharray="3 5"/><text x="0" y="${y+4}" fill="#5d6882" font-size="10" font-family="monospace">${g*17}</text>`}
+ let xl='';for(let i=0;i<H;i+=W<500?8:4)xl+=`<text x="${X(i)}" y="226" fill="#5d6882" font-size="10" font-family="monospace" text-anchor="middle">${String(i).padStart(2,'0')}:00</text>`;
+ area.innerHTML=`<defs><linearGradient id="ga" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#22d3ee" stop-opacity=".45"/><stop offset="1" stop-color="#22d3ee" stop-opacity="0"/></linearGradient><filter id="gl" x="-5%" y="-20%" width="110%" height="140%"><feGaussianBlur stdDeviation="3"/></filter></defs>${grid}${xl}<polygon points="${X(0)},210 ${line(ok)} ${X(H-1)},210" fill="url(#ga)"/><polyline points="${line(ok)}" fill="none" stroke="#22d3ee" stroke-width="6" opacity=".35" filter="url(#gl)"/><polyline points="${line(ok)}" fill="none" stroke="#22d3ee" stroke-width="2" stroke-linejoin="round"/><polyline points="${line(er)}" fill="none" stroke="#fb7185" stroke-width="2" stroke-linejoin="round"/><line id="cur" y1="0" y2="210" stroke="#22d3ee" stroke-opacity=".5" display="none"/><circle id="cd" r="5" fill="#22d3ee" stroke="#07090e" stroke-width="2" display="none"/><circle id="ce" r="4" fill="#fb7185" stroke="#07090e" stroke-width="2" display="none"/>`}
+drawArea();addEventListener('resize',drawArea);
+const hideTip=()=>{tip.style.display='none';['cur','cd','ce'].forEach(k=>$('#'+k).setAttribute('display','none'))};
+area.onpointermove=e=>{const r=area.getBoundingClientRect(),x=e.clientX-r.left,i=Math.max(0,Math.min(H-1,Math.round((x-28)/((W-44)/(H-1)))));
+ const set=(k,o)=>{const el=$('#'+k);for(const a in o)el.setAttribute(a,o[a]);el.removeAttribute('display')};
+ set('cur',{x1:X(i),x2:X(i)});set('cd',{cx:X(i),cy:Y(ok[i])});set('ce',{cx:X(i),cy:Y(er[i])});
+ tip.style.display='block';tip.style.left=Math.max(8,Math.min(X(i)+16,r.width-tip.offsetWidth-8))+'px';tip.style.top='46px';tip.innerHTML=`${String(i).padStart(2,'0')}:00<br><b style="color:#22d3ee">${ok[i]|0}</b> ok · <b style="color:#fb7185">${er[i]|0}</b> failed`};
+area.onpointerleave=hideTip;
+// donut
+(()=>{const parts=[[96.1,'#34d399'],[.5,'#fb7185'],[.2,'#fbbf24'],[3.2,'#5d6882']];let a=-90,h='';parts.forEach(([p,c])=>{const s=Math.max(p*3.6-5,2.5),r=40,x=t=>50+r*Math.cos(t*Math.PI/180),y=t=>50+r*Math.sin(t*Math.PI/180);h+=`<path d="M${x(a)} ${y(a)} A${r} ${r} 0 ${s>180?1:0} 1 ${x(a+s)} ${y(a+s)}" stroke="${c}" stroke-width="9" fill="none"/>`;a+=p*3.6});$('#donut').setAttribute('role','img');$('#donut').setAttribute('aria-label','Jobs by status');$('#donut').innerHTML=h+'<text x="50" y="55" text-anchor="middle" fill="#e6ebf5" font-family="monospace" font-size="15" font-weight="600">1.3k</text>'})();
+// data
+const ctxs=['on_added','on_completed','cleanup','hourly'],st=['completed','completed','completed','failed','pending','processing','completed','cancelled'];
+const jobs=Array.from({length:12},(_,i)=>({id:(0xa31f0c+i*7919).toString(16)+'-'+(i*977%9000+1000),s:st[i%st.length],c:ctxs[i%4],p:st[i%8]==='completed'?100:st[i%8]==='processing'?64:st[i%8]==='failed'?38:0,d:'D',t:i*4+1+'m ago'}));
+const tag=s=>`<span class="tag ${{completed:'t-ok',failed:'t-er',pending:'t-wa',processing:'t-wa',cancelled:'t-mu'}[s]}">${s}</span>`;
+jobs.forEach(j=>j.d=j.s==='pending'?'—':j.s==='processing'?'running':(1+rnd()*9).toFixed(1)+'s');
+function drawJobs(f){$('#jt').innerHTML=jobs.filter(j=>!f||j.s===f).map(j=>`<tr data-id="${j.id}"><td>${j.id}</td><td>${tag(j.s)}</td><td>${j.c}</td><td><div class="bar"><i style="width:${j.p}%"></i></div></td><td>${j.d}</td><td style="color:var(--mut)">${j.t}</td></tr>`).join('');
+ $$('#jt tr').forEach(r=>r.onclick=()=>openJob(jobs.find(j=>j.id===r.dataset.id)))}
+drawJobs('');$$('#chips .chip').forEach(c=>c.onclick=()=>{$$('#chips .chip').forEach(x=>x.classList.toggle('on',x===c));drawJobs(c.dataset.f)});
+function openJob(j){$('#dh').textContent=j.id;$('#db').innerHTML=`${tag(j.s)} <span style="color:var(--mut);font:12px var(--mono)">${j.c}</span><div class="tl"><div style="--c:#fbbf24">Enqueued<small>by scheduler · ${j.t}</small></div><div>Worker picked up<small>+0.2s</small></div><div style="--c:#8b5cf6">Matched 3 of 6 rules<small>+1.1s</small></div><div style="--c:${j.s==='failed'?'#fb7185':'#34d399'}">${j.s==='failed'?'Failed: qBittorrent 403':'Applied 5 actions'}<small>+${j.d}</small></div></div><pre><span class="k">context</span>: <span class="s">${j.c}</span>\n<span class="k">dry_run</span>: false\n<span class="k">matched</span>: [tag-private, move-tv, limit-upload]</pre>`;$('#dr').classList.add('on');$('#sc').classList.add('on')}
+const closeDr=()=>{$('#dr').classList.remove('on');$('#sc').classList.remove('on')};$('#dx').onclick=$('#sc').onclick=closeDr;addEventListener('keydown',e=>e.key==='Escape'&&closeDr());
+// feed
+const ev=[['ok','Applied move-tv to “Show.S02E04.1080p”'],['ok','Tagged 3 torrents private'],['er','limit-upload: qBittorrent 403'],['wa','Job a31f0c enqueued by scheduler'],['ok','Cleanup removed 2 torrents · 18.4 GiB']];
+function pushFeed(age=0){const [k,t]=ev[(Math.random()*ev.length)|0],li=document.createElement('li');li.innerHTML=`<time>${new Date(Date.now()-age).toTimeString().slice(0,5)}</time><span class="tag t-${k}">${k==='ok'?'done':k==='er'?'fail':'info'}</span><span>${t}</span>`;const f=$('#feed');f.prepend(li);if(f.children.length>6)f.lastChild.remove()}
+for(let i=4;i>=0;i--)pushFeed(i*97e3);setInterval(()=>pushFeed(),3500);
+$('#top').innerHTML=[['tag-private',412],['move-tv',301],['limit-upload',226],['cleanup-old',88]].map(([n,v])=>`<div style="margin-bottom:14px;font:12.5px var(--mono)"><div style="display:flex;justify-content:space-between"><span>${n}</span><span style="color:var(--dim)">${v}</span></div><div class="bar" style="width:100%;margin-top:5px"><i style="width:${v/4.2}%"></i></div></div>`).join('');
+// rules
+const rules=[['tag-private','on_added',[['tracker','contains','private.example']],['add_tag private'],1],['move-tv','on_completed',[['category','==','tv'],['ratio','≥','1.0']],['move /media/tv'],1],['limit-upload','hourly',[['state','==','uploading'],['up_speed','>','5 MiB/s']],['set_upload_limit 2 MiB/s'],1],['cleanup-old','cleanup',[['age','>','30d'],['ratio','≥','2.0']],['delete +files'],1],['pause-stalled','hourly',[['state','==','stalledDL']],['pause'],1],['notify-slow','hourly',[['dl_speed','<','50 KiB/s']],['webhook ops'],0]];
+$('#rl').innerHTML=rules.map((r,i)=>`<div class="card rule"><span class="n">${String(i+1).padStart(2,'0')}</span><div><h4>${r[0]} <span class="tag t-mu">${r[1]}</span></h4><div class="cnd"><em>IF</em><span class="g">ALL</span>${r[2].map(c=>`<span>${c[0]} ${c[1]} ${c[2]}</span>`).join('<em>&amp;</em>')}<em>→</em>${r[3].map(a=>`<span class="a">${a}</span>`).join('')}</div></div><button class="sw ${r[4]?'on':''}" aria-label="toggle"></button></div>`).join('');
+$$('.sw').forEach(s=>s.onclick=()=>s.classList.toggle('on'));
+$$('#rchips .chip').forEach(c=>c.onclick=()=>{$$('#rchips .chip').forEach(x=>x.classList.toggle('on',x===c));$$('#rl .rule').forEach((el,i)=>el.style.display=!c.dataset.f||String(rules[i][4])===c.dataset.f?'':'none')});
+</script></body></html>
