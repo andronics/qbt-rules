@@ -286,3 +286,22 @@ def test_the_goldens_agree() -> None:
             golden = json.loads((goldens / backend / f"{case}.json").read_text())
             assert golden["status"] == status
             assert json.loads(golden["body"])["error"] == api.STATUS_NAMES[status]
+
+
+def test_build_services_reads_the_rules_from_the_state_database(tmp_path: Path) -> None:
+    (tmp_path / "rules.yml").write_text(
+        "rules:\n  - {id: imported, conditions: {all: []}, actions: [{type: stop}]}\n"
+    )
+    settings = load_config(
+        tmp_path / "missing.yaml", environ={"QBT_RULES_STATE_DIR": str(tmp_path)}
+    )
+    services = api.build_services(settings)
+    try:
+        assert services.rules is not None
+        assert services.rules.state is not None
+        assert services.rules.state.path == tmp_path / "state.db"
+        assert services.rules.revision == 1
+        assert [r["id"] for r in services.rules.get_rules()] == ["imported"]
+    finally:
+        if services.close is not None:
+            services.close()

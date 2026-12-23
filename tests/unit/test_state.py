@@ -357,3 +357,13 @@ def test_a_nan_is_refused_without_a_date_hint(db: StateDB) -> None:
     with pytest.raises(RulesImportError) as caught:
         db.replace(raw, actor="test", source="test")
     assert "date" not in str(caught.value)
+
+
+def test_preflight_raises_what_open_state_would_and_writes_nothing(tmp_path: Path) -> None:
+    rules_file = tmp_path / "rules.yml"
+    rules_file.write_text(INVALID, encoding="utf-8")
+    with pytest.raises(RulesImportError):
+        state.preflight_state(tmp_path / "state.db", rules_file)
+    rules_file.write_text(RULES, encoding="utf-8")
+    state.preflight_state(tmp_path / "state.db", rules_file)
+    assert not (tmp_path / "state.db").exists()
