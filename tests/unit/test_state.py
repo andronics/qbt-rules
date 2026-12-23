@@ -307,3 +307,53 @@ def test_config_from_the_database_never_reads_rules_yml(tmp_path: Path) -> None:
 
 def test_module_exports() -> None:
     assert state.SCHEMA_VERSION >= 1
+
+
+# -- review fixes ------------------------------------------------------------------------------
+
+
+def test_an_empty_rules_yml_imports_as_no_rules(tmp_path: Path) -> None:
+    rules_file = tmp_path / "rules.yml"
+    rules_file.write_text("  \n", encoding="utf-8")
+    db = open_state(tmp_path / "state.db", rules_file)
+    assert db.load() == {"rules": []}
+
+
+def test_an_enabled_left_empty_stays_falsy(db: StateDB) -> None:
+    raw = _parsed(
+        "rules:\n  - id: a\n    enabled:\n    conditions: {all: []}\n    actions: [{type: stop}]\n"
+    )
+    db.replace(raw, actor="test", source="test")
+    assert db.load()["rules"][0]["enabled"] is None
+
+
+def test_reading_a_missing_database_does_not_create_it(tmp_path: Path) -> None:
+    db = StateDB(tmp_path / "state.db")
+    with pytest.raises(sqlite3.Error):
+        db.revision()
+    assert not db.path.exists()
+
+
+def test_a_mapping_key_that_is_not_a_string_is_refused(db: StateDB) -> None:
+    raw = _parsed("refs:\n  vars:\n    1: x\nrules: []\n")
+    with pytest.raises(RulesImportError, match="not a string"):
+        db.replace(raw, actor="test", source="test")
+    assert db.is_empty()
+
+
+def test_an_import_refused_at_storage_creates_no_database(tmp_path: Path) -> None:
+    rules_file = tmp_path / "rules.yml"
+    rules_file.write_text(
+        "rules:\n  - {id: a, conditions: {all: []}, actions: [{type: stop}], x: 2024-01-01}\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(RulesImportError, match="date"):
+        open_state(tmp_path / "state.db", rules_file)
+    assert not (tmp_path / "state.db").exists()
+
+
+def test_a_nan_is_refused_without_a_date_hint(db: StateDB) -> None:
+    raw = _parsed("refs:\n  vars:\n    x: .nan\nrules: []\n")
+    with pytest.raises(RulesImportError) as caught:
+        db.replace(raw, actor="test", source="test")
+    assert "date" not in str(caught.value)
