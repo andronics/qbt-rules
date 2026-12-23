@@ -72,7 +72,7 @@ The repository's [contrib/docker/compose.yml](https://github.com/andronics/qbt-r
 
 The CLI client (`docker exec qbt-rules qbt-rules ...`) uses the server's API key automatically, so one key is enough.
 
-Config lives in `/etc/qbt-rules`, read-only: just `config.yaml`, which is optional (the variables above are enough). State lives in `/var/lib/qbt-rules`, the image's volume: `rules.yml`, the job queue `qbt-rules.db`, and the rules editor's `.history/`. The log goes to the console (`docker compose logs`). Nothing is copied in on first start: with no `rules.yml` there are no rules until you write one, in `./state/rules.yml` or in the dashboard's rules editor, which creates the file on its first save. [contrib/rules.example.yml](https://github.com/andronics/qbt-rules/blob/main/contrib/rules.example.yml) is a starting point.
+Config lives in `/etc/qbt-rules`, read-only: just `config.yaml`, which is optional (the variables above are enough). State lives in `/var/lib/qbt-rules`, the image's volume: the state database `state.db` (your rules and their revisions) and the job queue `qbt-rules.db`. The log goes to the console (`docker compose logs`). Nothing is copied in on first start: with no rules there are none until you add some, in the dashboard's rules editor, or in `./state/rules.yml` before the first start, which imports it once (see [In-Depth Configuration](In-Depth-Configuration#the-state-database)). [contrib/rules.example.yml](https://github.com/andronics/qbt-rules/blob/main/contrib/rules.example.yml) is a starting point.
 
 > **Upgrading from a release that used `/config`?** That volume is no longer read, with no fallback. See [In-Depth Configuration](In-Depth-Configuration#migrating-from-010x) for which file goes where.
 

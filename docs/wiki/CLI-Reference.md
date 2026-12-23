@@ -104,9 +104,43 @@ One job's state, timing and result.
 | `--json` |  | Print JSON instead of a table, for scripts. |
 | `--config`, `-c` | `QBT_RULES_CONFIG` | Config file (default /etc/qbt-rules/config.yaml; missing is fine). |
 
+### `qbt-rules rules export`
+
+Export the rules in the state database (state.path) as rules.yml YAML.
+
+Comments are not kept; the revision imported from a file keeps that file's text. Exits 1
+when the database holds no rules, 2 when its schema is newer than this version knows.
+
+| Argument | Description |
+|---|---|
+| `OUTPUT` | Write the YAML here (default: print it). |
+
+| Option | Environment variable | Description |
+|---|---|---|
+| `--config`, `-c` | `QBT_RULES_CONFIG` | Config file (default /etc/qbt-rules/config.yaml; missing is fine). |
+
+### `qbt-rules rules import`
+
+Replace every rule and ref in the state database (state.path) with a rules.yml.
+
+One new revision, which keeps the file's text; the running server picks it up on its next
+job. A file that fails validation (as `qbt-rules validate` checks it) changes nothing and
+exits 2, as does a database with a newer schema than this version knows.
+
+| Argument | Description |
+|---|---|
+| `SOURCE` | The rules.yml to import. |
+
+| Option | Environment variable | Description |
+|---|---|---|
+| `--config`, `-c` | `QBT_RULES_CONFIG` | Config file (default /etc/qbt-rules/config.yaml; missing is fine). |
+
 ### `qbt-rules rules list`
 
-List the rules in the order they run (file order), with their $refs resolved.
+List the rules in the order they run, with their $refs resolved.
+
+From the state database (state.path); before the first start has imported rules.yml, from
+rules.yml.
 
 | Option | Environment variable | Description |
 |---|---|---|

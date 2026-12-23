@@ -42,7 +42,8 @@ Because the server is one process, the scheduler fires once per cron tick and ev
 | `sessions.py` | The login session shared by the JSON API and the dashboard (Starlette's `SessionMiddleware`, cookie `qbt_rules_session`), and its CSRF token |
 | `web.py` | The [Dashboard](Dashboard) pages (`/`, `/jobs`, `/rules`, `/rules/edit`, `/login`), `/static` and, when enabled, `/metrics` (see [Metrics](Metrics)): FastAPI routes on the API's app, rendered with Jinja2, sharing its login session (`sessions.py`) |
 | `templates/`, `static/` | Jinja2 templates for the dashboard — server-rendered HTML, no frontend build step — and the rules editor's script |
-| `config_store.py` | Reads and writes `rules.yml` for the editor: ETags, conflict detection, the `.history/` of previous versions, a file lock so concurrent saves can't interleave |
+| `state.py` | The state database (design record 0009): SQLite at `state.path`, versioned migrations (a newer schema is refused, read-only), the ruleset as `rules`, `refs` and `ruleset_extra` rows assembled back into the dict `rules.yml` gives, every write one transaction and one revision (the ETag), the one-time `rules.yml` import at start, and YAML export |
+| `config_store.py` | Reads and writes `rules.yml` for the editor when the rules are not on the state database (a `Config` built without one): ETags, conflict detection, the `.history/` of previous versions, a file lock so concurrent saves can't interleave |
 | `rules_validation.py` | `rules.yml` validation for the editor and `qbt-rules validate`: YAML syntax, structure, then the engine's vocabulary |
 | `schema.py` | Catalogue of every field namespace, operator and action type the engine implements, shared by the validator and the editor's autocomplete |
 | `metrics.py` | Prometheus metrics (see [Metrics](Metrics)) on the app's interpose registry (`app.state.metrics`): the state gauges set on each scrape, and the counters and histograms the worker, the scheduler and the HTTP middleware record, behind one lock since three threads change them |
@@ -53,7 +54,7 @@ Because the server is one process, the scheduler fires once per cron tick and ev
 | `engine.py` | `RulesEngine` (orchestrator), `ConditionEvaluator`, and `ActionExecutor` — the actual rule evaluation and action dispatch logic |
 | `resolver.py` | `RuleResolver` — expands `$ref:` and substitutes `${vars.x}` before a rule reaches the engine |
 | `config.py` | The settings, on [interpose](https://github.com/metalayerlab/interpose): every key, its variable, default and check, the schedule (an interpose list section, with its indexed variables) and interpose's warnings; plus `${VAR}` expansion, the `server.*` aliases, and refusing what 0.11 removed |
-| `config_loader.py` | The running configuration: the settings plus `rules.yml`, loaded, validated and hot-reloaded (a missing `rules.yml` is no rules) |
+| `config_loader.py` | The running configuration: the settings plus the rules, from the state database (hot-reloaded when its revision changes) or, for a `Config` built without one, from `rules.yml` (hot-reloaded when the file changes); either way checked by `check_rules_structure` and resolved by `RuleResolver` on the same plain dicts |
 | `qbittorrent.py` | Thin wrapper around the `qbittorrent-api` package — multi-version qBittorrent support |
 | `trackie.py` | Client for [trackie](https://github.com/andronics/trackie)'s snapshot, behind the `tracker.*` fields |
 | `errors.py` | User-facing exception types with actionable messages (no raw stack traces surfaced to users) |
@@ -71,11 +72,11 @@ The template's skeleton modules `cli.py` (Typer) and `api.py` (FastAPI) are in t
 
 1. A job arrives at `api.py` (`POST /api/execute`) or via the CLI client, which is really just an HTTP request under the hood — or `scheduler.py` enqueues one directly on a cron tick, bypassing the HTTP layer entirely (no API key check needed, since it's not going over the network). The API key is checked for every other submission path before anything else happens.
 2. Either way, the job (context, optional hash) reaches `queue_manager.py`, which persists it through whichever backend is configured (`queue_backends/sqlite_queue.py` or `redis_queue.py`) with status `pending`.
-3. `worker.py`'s background thread dequeues the job, marks it `processing`, and loads `rules.yml` through `config_loader.py` — which also initializes `resolver.py`'s `RuleResolver` if a `refs:` block is present.
+3. `worker.py`'s background thread dequeues the job, marks it `processing`, and gets the rules through `config_loader.py` (reloading them from the state database if its revision moved) — which also initializes `resolver.py`'s `RuleResolver` if a `refs:` block is present.
 4. For each rule, the resolver expands any `$ref:`/`${vars.x}` before the rule reaches `engine.py`. The engine's `ConditionEvaluator` checks `enabled`, then context, then evaluates `conditions:` per torrent (fetched via `qbittorrent.py`); matches are handed to `ActionExecutor`, which calls back into `qbittorrent.py` to actually act on qBittorrent.
 5. The worker updates the job's status (`completed`/`failed`) and result summary back through `queue_manager.py`, which is what `qbt-rules jobs status`/`jobs list` or `GET /api/jobs` read back.
 
-**Where state lives:** jobs and their results in the queue (`qbt-rules.db` in the state directory, or Redis); `config.yaml` in `/etc/qbt-rules` (read-only is fine), `rules.yml` and the editor's `.history/` in the state directory, the log on the console (see [In-Depth Configuration](In-Depth-Configuration#where-configuration-comes-from)). Nothing else is persisted: torrent fields are fetched fresh from qBittorrent for every job, and trackie's snapshot once per job that uses `tracker.*`.
+**Where state lives:** jobs and their results in the queue (`qbt-rules.db` in the state directory, or Redis); `config.yaml` in `/etc/qbt-rules` (read-only is fine), the rules and their revisions in `state.db` in the state directory, the log on the console (see [In-Depth Configuration](In-Depth-Configuration#where-configuration-comes-from)). Nothing else is persisted: torrent fields are fetched fresh from qBittorrent for every job, and trackie's snapshot once per job that uses `tracker.*`.
 
 ## Design decisions
 

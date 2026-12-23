@@ -7,11 +7,15 @@ writes it, so it lives here, with the RuleResolver that expands its refs.
 
 A missing rules.yml is not an error: there are simply no rules until one is
 written (the editor creates it on its first save). An empty one is the same.
+
+Given the state database (record 0009, state.StateDB), the rules come from it instead and
+rules.yml is never read: the rows assemble into the same dict, checked and resolved the same
+way, and hot reload compares the ruleset revision instead of the file's identity.
 """
 
 import logging
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import yaml
 
@@ -19,6 +23,9 @@ from qbt_rules import config as settings_module
 from qbt_rules.errors import ConfigurationError
 from qbt_rules.resolver import RuleResolver
 from qbt_rules.rules_validation import check_rules_structure
+
+if TYPE_CHECKING:
+    from qbt_rules.state import StateDB
 
 logger = logging.getLogger(__name__)
 
@@ -52,10 +59,13 @@ def load_yaml_file(file_path: Path) -> dict[str, Any]:
 
 
 class Config:
-    """The settings, and rules.yml with hot reload"""
+    """The settings, and the rules (rules.yml, or the state database) with hot reload"""
 
-    def __init__(self, settings: settings_module.Config):
+    def __init__(self, settings: settings_module.Config, state: "StateDB | None" = None):
         self.settings = settings
+        self.state = state
+        # The state database's ruleset revision last loaded (its ETag); 0 for rules.yml
+        self.revision = 0
         self.config_file = settings.config_file
         self.rules_file = settings.rules_file
         self.history_dir = settings.history_dir
@@ -71,7 +81,7 @@ class Config:
 
         # rules.yml's identity when last loaded, for hot-reload. None makes
         # the first get_rules() re-read it.
-        self._rules_stamp: tuple[int, int, int] | None = None
+        self._rules_stamp: tuple[int, ...] | None = None
 
     def _load_rules(self) -> None:
         """Load rules.yml and initialize resolver
@@ -80,21 +90,27 @@ class Config:
         that fails leaves the previously loaded rules, refs and resolver
         fully intact (get_rules() relies on that to keep serving them).
         """
-        logger.debug(f"Loading rules from {self.rules_file}")
-
-        if not self.rules_file.exists():
-            logger.warning(
-                f"{self.rules_file} does not exist: no rules are loaded until it does (the "
-                "dashboard's rules editor creates it on its first save)"
-            )
-        raw_rules = load_yaml_file(self.rules_file)
+        revision = 0
+        if self.state is not None:
+            logger.debug(f"Loading rules from the state database {self.state.path}")
+            revision, raw_rules = self.state.load_with_revision()
+            where = str(self.state.path)
+        else:
+            logger.debug(f"Loading rules from {self.rules_file}")
+            if not self.rules_file.exists():
+                logger.warning(
+                    f"{self.rules_file} does not exist: no rules are loaded until it does (the "
+                    "dashboard's rules editor creates it on its first save)"
+                )
+            raw_rules = load_yaml_file(self.rules_file)
+            where = str(self.rules_file)
 
         # The same checks the rules editor runs before it will save a file
         # (rules_validation.check_rules_structure) -- here only the first
         # problem is reported, as a ConfigurationError.
         problems = check_rules_structure(raw_rules)
         if problems:
-            raise ConfigurationError(str(self.rules_file), problems[0].message)
+            raise ConfigurationError(where, problems[0].message)
 
         rules: list[dict[str, Any]] = raw_rules.get("rules") or []
         logger.debug(f"Loaded {len(rules)} rules")
@@ -117,6 +133,7 @@ class Config:
         self.rules_version = raw_rules.get("version", 1)
         self.rules = rules
         self._resolver = resolver
+        self.revision = revision
 
         # Invalidate resolved rules cache
         self._resolved_rules_cache = None
@@ -132,7 +149,7 @@ class Config:
         """Whether dry_run (QBT_RULES_DRY_RUN, or --dry-run) is on"""
         return self.settings.dry_run
 
-    def _current_rules_stamp(self) -> tuple[int, int, int]:
+    def _current_rules_stamp(self) -> tuple[int, ...]:
         """
         rules.yml's identity on disk: any change to it means reload
 
@@ -141,7 +158,11 @@ class Config:
         checkout) still reloads. Inode catches an atomic replace even
         within one mtime tick; size catches an in-place rewrite. A missing
         file is (0, 0, 0), so creating it reloads too.
+
+        From the state database, the ruleset revision: one indexed read per job.
         """
+        if self.state is not None:
+            return (self.state.revision(),)
         try:
             st = self.rules_file.stat()
         except FileNotFoundError:
@@ -163,8 +184,12 @@ class Config:
         if not force and stamp == self._rules_stamp:
             return False
         self._load_rules()
-        self._rules_stamp = stamp
-        logger.info(f"Rules reloaded from {self.rules_file}")
+        # The revision actually loaded, which a write since the check may have moved on
+        self._rules_stamp = (self.revision,) if self.state is not None else stamp
+        if self.state is not None:
+            logger.info(f"Rules reloaded from the state database (revision {self.revision})")
+        else:
+            logger.info(f"Rules reloaded from {self.rules_file}")
         return True
 
     def get_rules(self, resolved: bool = True) -> list[dict[str, Any]]:
@@ -196,9 +221,8 @@ class Config:
             self.reload_rules()
         except Exception as e:
             # Keep existing rules on error - graceful degradation
-            logger.warning(
-                f"Failed to reload rules from {self.rules_file}: {e}. Using cached rules."
-            )
+            where = self.state.path if self.state is not None else self.rules_file
+            logger.warning(f"Failed to reload rules from {where}: {e}. Using cached rules.")
 
         # Return raw rules if requested
         if not resolved:

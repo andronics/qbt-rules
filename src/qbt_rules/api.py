@@ -229,9 +229,11 @@ def build_services(config: Config) -> Services:
     from qbt_rules.qbittorrent import QBittorrentAPI
     from qbt_rules.queue_manager import create_queue
     from qbt_rules.scheduler import Scheduler
+    from qbt_rules.state import open_state
     from qbt_rules.worker import Worker
 
-    rules = RulesConfig(config)
+    # The rules live in the state database (record 0009); rules.yml is imported once, here
+    rules = RulesConfig(config, state=open_state(config.state_path, config.rules_file))
     queue = create_queue(
         backend=config.queue_backend,
         db_path=str(config.sqlite_path),

@@ -15,21 +15,33 @@ Every setting can be given in four places, and the first one that has it wins:
 A value of the wrong type, such as `0.5` or `true` for an integer or a list for a string, is an error that names the setting, and the server doesn't start.
 The engine is [interpose](https://github.com/metalayerlab/interpose)'s settings loader; `src/qbt_rules/config.py` declares the settings.
 
-`config.yaml` is read once at startup: restart the server to pick up a change. `rules.yml` is re-read whenever it changes on disk.
+`config.yaml` is read once at startup: restart the server to pick up a change. The rules live in the state database (`state.db`, [below](#the-state-database)) and apply from the next job after each change.
 
 **Where the files are.** The config file is in `/etc/qbt-rules`, which can be read-only; everything qbt-rules writes, `rules.yml` included, is in the state directory, `/var/lib/qbt-rules`:
 
 | Path | What it is | Setting |
 |------|------------|---------|
 | `/etc/qbt-rules/config.yaml` | The settings. Optional: every setting has a default and an environment variable. The only file in `/etc/qbt-rules` | `QBT_RULES_CONFIG`, `--config` |
-| `/var/lib/qbt-rules/rules.yml` | Your rules ([reference below](#rulesyml-reference)). In the state directory because the dashboard's rules editor saves it: keep it **writable** by the server | `rules.file` (relative to `state_dir`) |
+| `/var/lib/qbt-rules/state.db` | The state database: your rules and every revision of them ([below](#the-state-database)) | `state.path` (relative to `state_dir`) |
+| `/var/lib/qbt-rules/rules.yml` | Imported into the state database on the first start, then never read again ([reference below](#rulesyml-reference) for its format) | `rules.file` (relative to `state_dir`) |
 | `/var/lib/qbt-rules/qbt-rules.db` | The SQLite job queue (WAL mode: `-wal` and `-shm` files sit beside it) | `queue.sqlite_path` (relative to `state_dir`) |
-| `/var/lib/qbt-rules/.history/` | Previous versions of `rules.yml`, kept by the rules editor | `state_dir` |
+| `/var/lib/qbt-rules/.history/` | Previous versions of `rules.yml` from before the state database: no longer written, and not in the editor's history (the files stay on disk) | `state_dir` |
 | *(the console)* | The log: stderr, which `docker logs` and Kubernetes keep. Set `logging.file` to also write a file (rotated by size); a relative path is under `state_dir` | `logging.file` |
 
 The image's volume is `/var/lib/qbt-rules`; mount your config directory at `/etc/qbt-rules`, read-only if you like (see [Deployment](Deployment)). The old `/config` directory is not read, with no fallback: a path setting under `/config` is refused at startup. So is a `rules.yml` left in `/etc/qbt-rules` (beside `config.yaml`, where 0.11's development builds read it) while the state directory has none: move it to `/var/lib/qbt-rules/rules.yml`.
 
-**First start.** Nothing is copied into place. With no `config.yaml` every setting has its default; with no `rules.yml` there are no rules, and the dashboard's rules editor creates the file on its first save (the state directory must be writable, as it is in the image).
+**First start.** Nothing is copied into place. With no `config.yaml` every setting has its default; with no rules there are none until the dashboard's rules editor saves some (the state directory must be writable, as it is in the image).
+
+### The state database
+
+The rules are kept in an SQLite file, `state.db` in the state directory (`state.path`), separate from the job queue (design record 0009). Every change is a **revision**: the whole ruleset, who changed it and when. The revision number is the rules editor's ETag, and the worker checks it before each job, so a change applies to the next job without a restart.
+
+- **rules.yml is imported once.** On a start with an empty (or missing) state database and a `rules.yml` present, the file is validated and imported as revision 1, with its text (comments included) kept in that revision. The file is left as it is and never read again: editing it afterwards changes nothing. A marker, `rules.yml.imported`, is written beside it.
+- **An empty database with that marker present** (a container recreated without its state volume, say) imports `rules.yml` again but logs a warning: edits made since the first import are only in the lost database. Databases are never merged.
+- **Exit 2, nothing changed:** a `rules.yml` that fails validation (as `qbt-rules validate` checks it), or a `state.db` with a newer schema than this version knows, stops `qbt-rules serve` with one line. See [Troubleshooting](Troubleshooting#the-server-exits-2-at-start-about-rulesyml-or-statedb).
+- **YAML in and out:** `qbt-rules rules export [FILE]` writes the current rules as YAML (comments are not kept); `qbt-rules rules import FILE` replaces them all with a file's, as one revision, validated first. See [CLI Reference](CLI-Reference).
+- **Rolling back to an older image:** export first (`qbt-rules rules export > rules.yml`). The migration is one way per install: an older image reads `rules.yml`, not `state.db`.
+- Values that JSON can't hold are refused on import, with the reason: an unquoted date or time (`2024-01-01`), a `.nan`, a mapping key that isn't a string (`1:`, or YAML 1.1's `on:`/`yes:`). Quote them.
 
 **Refused settings are reported together.** Everything 0.11 refuses (a removed or renamed variable or key, a path under `/config`, a `config.yml` or `rules.yml` in the old place, an alias set to a different value from its key) is collected and reported in one error, each with what to use instead, and the server exits with status 2. One run lists everything to change. [contrib/rules.example.yml](https://github.com/andronics/qbt-rules/blob/main/contrib/rules.example.yml) and [contrib/qbt-rules.example.yaml](https://github.com/andronics/qbt-rules/blob/main/contrib/qbt-rules.example.yaml) are starting points.
 
@@ -52,9 +64,10 @@ Generated from the code: don't edit the table, run `uv run scripts/gen-wiki.py`.
 |---|---|---|---|
 | `listen.host` | `QBT_RULES_LISTEN_HOST` | `0.0.0.0` | Address the HTTP server binds to. `server.host` (`QBT_RULES_SERVER_HOST`) is a deprecated alias. |
 | `listen.port` | `QBT_RULES_LISTEN_PORT` | `5000` | Port the HTTP server listens on, and the one the image's healthcheck polls. `server.port` (`QBT_RULES_SERVER_PORT`) is a deprecated alias. |
-| `state_dir` | `QBT_RULES_STATE_DIR` | `/var/lib/qbt-rules` | Directory for state: `rules.yml`, the SQLite job database and the rules editor's history (`.history/`). Must be writable. |
+| `state_dir` | `QBT_RULES_STATE_DIR` | `/var/lib/qbt-rules` | Directory for state: the state database (the rules), the SQLite job database, and a `rules.yml` to import on the first start. Must be writable. |
 | `dry_run` | `QBT_RULES_DRY_RUN` | `False` | Log what rules would do without doing it. Replaces 0.10.x's `engine.dry_run`. |
-| `rules.file` | `QBT_RULES_RULES_FILE` | *(none)* | The rules file. Empty: `rules.yml` in `state_dir` (`/var/lib/qbt-rules/rules.yml`). A relative path is relative to `state_dir`. It must be writable for the dashboard's editor to save it. |
+| `rules.file` | `QBT_RULES_RULES_FILE` | *(none)* | The rules file imported into the state database on the first start (then never read again). Empty: `rules.yml` in `state_dir` (`/var/lib/qbt-rules/rules.yml`). A relative path is relative to `state_dir`. |
+| `state.path` | `QBT_RULES_STATE_PATH` | *(none)* | The state database (SQLite): the rules and their revisions. Empty: `state.db` in `state_dir`. A relative path is relative to `state_dir`. Read at start only. |
 | `server.api_key` | `QBT_RULES_SERVER_API_KEY` | *(none)* | Key for the HTTP API and the dashboard login (`openssl rand -hex 32`). Unset, the server starts but refuses every authenticated request, and `/api/health` says so. 🔒 Secret: use the `_FILE` variant. |
 | `server.workers` | `QBT_RULES_SERVER_WORKERS` | `1` | Must be 1: the server is one process, so its worker and scheduler run once. Kept so a 0.10.x config that sets it to 1 still loads. |
 | `server.editor_enabled` | `QBT_RULES_SERVER_EDITOR_ENABLED` | `True` | Allow saving `rules.yml` from the dashboard's rules editor. `false` keeps it read-only. |

@@ -1107,3 +1107,67 @@ def test_main_refuses_the_old_form_with_exit_2(
     err = capsys.readouterr().err
     assert "the 0.10.x flags-only form is gone" in err
     assert "qbt-rules execute --context torrent-imported" in err
+
+
+# -- the state database at start (record 0009) -------------------------------------------------
+
+
+def test_serve_refuses_a_rules_yml_that_would_not_import(
+    served: list[Any], rules_dir: Path
+) -> None:
+    (rules_dir / "rules.yml").write_text(
+        "rules:\n  - id: a\n    conditions: {all: []}\n    actions: [{type: nope}]\n"
+    )
+    result = runner.invoke(app, ["serve", "-c", str(rules_dir / "config.yaml")])
+    assert result.exit_code == 2
+    assert len(result.output.strip().splitlines()) == 1
+    assert served == []
+    assert not (rules_dir / "state.db").exists()
+
+
+def test_serve_refuses_a_newer_state_database(served: list[Any], rules_dir: Path) -> None:
+    import sqlite3
+    from contextlib import closing
+
+    from qbt_rules.state import SCHEMA_VERSION
+
+    with closing(sqlite3.connect(rules_dir / "state.db")) as conn:
+        conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION + 1}")
+    result = runner.invoke(app, ["serve", "-c", str(rules_dir / "config.yaml")])
+    assert result.exit_code == 2
+    assert len(result.output.strip().splitlines()) == 1
+    assert "newer" in result.output
+    assert served == []
+
+
+def test_rules_list_reads_the_state_database_once_it_holds_rules(rules_dir: Path) -> None:
+    import yaml
+
+    from qbt_rules.state import StateDB
+
+    (rules_dir / "rules.yml").write_text(VALID_RULES)
+    db = StateDB(rules_dir / "state.db")
+    db.migrate()
+    db.replace(
+        {"rules": [yaml.safe_load(VALID_RULES)["rules"][0] | {"id": "from-db"}]},
+        actor="test",
+        source="test",
+    )
+    result = runner.invoke(app, ["rules", "list", "--json", "-c", str(rules_dir / "config.yaml")])
+    assert result.exit_code == 0, result.output
+    assert [r["id"] for r in json.loads(result.output)] == ["from-db"]
+
+
+def test_serve_does_not_blame_the_state_database_for_another_sqlite_error(
+    monkeypatch: pytest.MonkeyPatch, rules_dir: Path
+) -> None:
+    import sqlite3
+
+    from qbt_rules import server
+
+    def boom(config: Any) -> None:
+        raise sqlite3.OperationalError("queue is locked")
+
+    monkeypatch.setattr(server, "serve", boom)
+    with pytest.raises(sqlite3.OperationalError):
+        runner.invoke(app, ["serve", "-c", str(rules_dir / "config.yaml")], catch_exceptions=False)

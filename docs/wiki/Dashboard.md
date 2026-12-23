@@ -12,7 +12,7 @@ The dashboard reuses the exact same data the [JSON API](HTTP-API-Reference) alre
 | Jobs | `/jobs` | Paginated job list, optionally filtered by `?status=`, with a form to start a job (see [Starting a Job](#starting-a-job)) |
 | Job detail | `/jobs/<job_id>` | Full job record — status, timing, result, error |
 | Rules | `/rules` | Read-only view of the currently-loaded `rules.yml`, in execution order, with each rule's resolved YAML |
-| Rules editor | `/rules/edit` | Edit `rules.yml` in the browser: validates as you type, saves with conflict detection, keeps previous versions in `.history/` (see [HTTP API Reference](HTTP-API-Reference#rules-editor-endpoints) and [Saving rules.yml](#saving-rulesyml)) |
+| Rules editor | `/rules/edit` | Edit the rules as YAML in the browser: validates as you type, saves with conflict detection, keeps every earlier revision (see [HTTP API Reference](HTTP-API-Reference#rules-editor-endpoints) and [Saving the rules](#saving-the-rules)) |
 | Login | `/login` | API key entry form |
 
 ### Authentication
@@ -43,16 +43,14 @@ The Jobs page has a "Start a job for context" form: pick a context from the list
 - A context that is not in the list right now (a crafted request, or a rule removed while the page was open) is refused with `400`.
 - With no context configured, the form is replaced by a note saying so. A job with no context, or a dry run, is still started with the [CLI](CLI-Reference) or the [HTTP API](HTTP-API-Reference).
 
-### Saving rules.yml
+### Saving the rules
 
-The editor saves `rules.yml` where the server reads it: `/var/lib/qbt-rules/rules.yml`, in the state directory, which the container already gives to `PUID:PGID` (or wherever `rules.file` points). That is why `rules.yml` isn't in `/etc/qbt-rules`: the config directory can stay read-only. With no `rules.yml` yet, the first save creates it. Every save that changes the file keeps the previous version in `/var/lib/qbt-rules/.history/` (the newest 20), and the engine picks the new rules up on its next job, with no restart.
+The editor shows the rules as YAML exported from the state database (`/var/lib/qbt-rules/state.db`, see [In-Depth Configuration](In-Depth-Configuration#the-state-database)), and a save replaces them all as one new revision; `rules.yml` on disk is not written or read. Every earlier revision is in the history, the one imported from `rules.yml` with its original text and comments. The engine picks the new rules up on its next job, with no restart. Comments you type are kept in that save's revision, but the editor next shows the export, without them, and a save that changes only comments or formatting stores nothing ("unchanged"): put notes in a rule's `meta.description`.
 
 The editor opens read-only, with a banner saying why, when:
 
 - `server.editor_enabled` is `false`;
-- `rules.yml` is read-only on disk (for example mode `0444`, as a copy from a read-only volume can be): make it writable by the server's user (`chmod 644`) to edit here;
-- `rules.yml` doesn't exist and its directory can't be written, so the first save couldn't create it;
-- the history directory can't be written, so the previous version couldn't be kept.
+- the state database, or the state directory before it exists, can't be written by the server's user.
 
 It still validates as you type in every case. A save of a file with errors is refused (`422`), so a `rules.yml` that `qbt-rules validate` rejects (such as 0.10.1's ignored `keep_files` on `delete_torrent`) has to be fixed before the first save.
 

@@ -124,6 +124,17 @@ docker logs -f qbt-rules
 
 0.11 no longer reads `/config`, with no fallback: `config.yaml` is in `/etc/qbt-rules`, and state in `/var/lib/qbt-rules` (`rules.yml`, `qbt-rules.db`, `.history/`). A container that still mounts only `/config` starts with no rules, no API key and an empty queue. Copy each file to its new place: see [In-Depth Configuration](In-Depth-Configuration#migrating-from-010x). A setting left pointing under `/config`, `engine.dry_run`, `CONFIG_DIR`, `QBT_RULES_CONFIG_DIR` or a `rules.yml` left in `/etc/qbt-rules` stops the server at startup; one error lists every one of them, each with its fix.
 
+### The server exits 2 at start about rules.yml or state.db
+
+Two refusals stop `qbt-rules serve` with one line and change nothing (design record 0009):
+
+- **`rules.yml:<line>: <message> (N error(s); qbt-rules validate lists them all)`**: the state database is empty and `rules.yml` would be imported, but it fails validation. Run `qbt-rules validate` for every problem, fix the file and start again. A value JSON can't hold (an unquoted date, `.nan`, a key like `1:`) is refused the same way: quote it.
+- **`state.db has schema version N, newer than this qbt-rules knows`**: a newer image migrated the database. Run that image again, or restore an export (`qbt-rules rules export` from the newer image, then `rules import` here into a fresh `state.path`).
+
+### Edits to rules.yml have no effect
+
+Since the state database, `rules.yml` is read once, on the first start, and never again. Change the rules in the dashboard's editor, or `qbt-rules rules import rules.yml` (one revision, validated first; the running server picks it up on its next job). `qbt-rules rules export` shows what the server runs.
+
 ### Container shows "unhealthy" after changing the port
 
 The image's healthcheck runs `qbt-rules health`, which reads the config as the server does and polls `/healthz` on the listen port (default `5000`). `QBT_RULES_SERVER_PORT` is a deprecated alias both accept (with a warning at startup); set `QBT_RULES_LISTEN_PORT` instead. When the container shows unhealthy, `docker exec qbt-rules qbt-rules health` prints why.
