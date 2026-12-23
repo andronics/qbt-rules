@@ -1,0 +1,1585 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>qbt-rules Atlas Studio (proposal 0007)</title>
+<script>(function(){try{var t=localStorage.getItem('qr7-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}})()</script>
+<style>
+/* Palette: "vellum and graphite" exactly as proposal 0006. Flat paper surfaces, 1px rules, 3px corners, one ink-blue
+   accent for selection, focus and the data ramp; green/vermilion only mean pass/fail and always carry a glyph. */
+:root{
+  --bg:#eceee8; --paper:#fbfbf7; --paper2:#f2f3ed; --line:#cfd3c9; --line2:#8a9386;
+  --ink:#1b2320; --ink2:#434e48; --ink3:#5b665f;
+  --accent:#1f4e8c; --accent-soft:#dde7f4; --on-accent:#fff;
+  --ok:#17663f; --ok-soft:#dcefe2; --bad:#ad2f1a; --bad-soft:#f6e1db; --warn:#80530a; --warn-soft:#f4e9cf;
+  --h0:#e3e6dd; --h1:#c8d8ee; --h2:#92b2dd; --h3:#4d7fc0; --h4:#1f4e8c;
+  --f1:#f2d3ca; --f2:#e3a294; --f3:#c9604d; --f4:#97271a;
+  --s1:#1f4e8c; --s2:#ad2f1a; --s3:#8b9488;
+  --sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --mono:ui-monospace,"SF Mono","Cascadia Mono",Menlo,Consolas,"Liberation Mono",monospace;
+  --r:3px; --shadow:0 6px 24px rgba(20,28,24,.18); --dockw:720px;
+  color-scheme:light;
+}
+:root[data-theme=dark]{
+  --bg:#131615; --paper:#1a1e1d; --paper2:#212625; --line:#323a37; --line2:#6a756d;
+  --ink:#e8ebe6; --ink2:#bec6bf; --ink3:#97a199;
+  --accent:#8ab1ee; --accent-soft:#1d2d46; --on-accent:#0c1a2e;
+  --ok:#6fc79a; --ok-soft:#16301f; --bad:#f19080; --bad-soft:#3a201b; --warn:#dbb061; --warn-soft:#34290f;
+  --h0:#232927; --h1:#1f3350; --h2:#2c5892; --h3:#5b8fd0; --h4:#a9c9f3;
+  --f1:#3a2220; --f2:#6a2f27; --f3:#b04c3a; --f4:#f2927e;
+  --s1:#8ab1ee; --s2:#f19080; --s3:#6c776f;
+  --shadow:0 6px 24px rgba(0,0,0,.5);
+  color-scheme:dark;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme=light]):not([data-theme=dark]){
+    --bg:#131615; --paper:#1a1e1d; --paper2:#212625; --line:#323a37; --line2:#6a756d;
+    --ink:#e8ebe6; --ink2:#bec6bf; --ink3:#97a199;
+    --accent:#8ab1ee; --accent-soft:#1d2d46; --on-accent:#0c1a2e;
+    --ok:#6fc79a; --ok-soft:#16301f; --bad:#f19080; --bad-soft:#3a201b; --warn:#dbb061; --warn-soft:#34290f;
+    --h0:#232927; --h1:#1f3350; --h2:#2c5892; --h3:#5b8fd0; --h4:#a9c9f3;
+    --f1:#3a2220; --f2:#6a2f27; --f3:#b04c3a; --f4:#f2927e;
+    --s1:#8ab1ee; --s2:#f19080; --s3:#6c776f;
+    --shadow:0 6px 24px rgba(0,0,0,.5);
+    color-scheme:dark;
+  }
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;scroll-padding-top:60px}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 var(--sans)}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.mono{font-family:var(--mono)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.skiplink{position:absolute;left:8px;top:-60px;background:var(--ink);color:var(--paper);padding:6px 10px;border-radius:var(--r);z-index:100}
+.skiplink:focus{top:8px}
+svg.i{width:14px;height:14px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;vertical-align:-2px}
+kbd{font:11px var(--mono);border:1px solid var(--line2);border-bottom-width:2px;border-radius:3px;padding:0 5px;background:var(--paper);color:var(--ink2)}
+.btn,.tab{border:1px solid var(--line2);background:var(--paper);border-radius:var(--r);padding:5px 11px;min-height:32px;display:inline-flex;align-items:center;gap:6px;color:var(--ink)}
+.btn:hover{border-color:var(--ink3);background:var(--paper2)}
+.btn.primary{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.btn.primary:hover{background:var(--ink2)}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
+.btn.ghost{border-color:transparent;background:transparent}
+.btn.ghost:hover{border-color:var(--line2)}
+.btn.sm{min-height:26px;padding:2px 8px;font-size:13px}
+.icon-only{width:34px;padding:0;justify-content:center}
+.seg{display:inline-flex;border:1px solid var(--line2);border-radius:var(--r);overflow:hidden;background:var(--paper)}
+.seg button{border:0;border-right:1px solid var(--line2);background:transparent;padding:4px 11px;min-height:30px}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+.seg button:not([aria-pressed=true]):hover{background:var(--paper2)}
+.seg button:focus-visible{outline-offset:-2px}
+.badge{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;border-radius:999px;padding:1px 9px;border:1px solid var(--line2);background:var(--paper);min-height:24px;white-space:nowrap}
+.badge.ok{color:var(--ok);border-color:var(--ok)}
+.badge.bad{color:var(--bad);border-color:var(--bad);background:var(--bad-soft)}
+.badge.warn{color:var(--warn);border-color:var(--warn);background:var(--warn-soft)}
+.sw{display:inline-flex;align-items:center;gap:7px;cursor:pointer;user-select:none;position:relative}
+.sw input{position:absolute;opacity:0;width:1px;height:1px}
+.sw i{width:30px;height:16px;border:1px solid var(--line2);border-radius:9px;background:var(--paper2);position:relative;flex:none}
+.sw i::after{content:"";position:absolute;left:2px;top:2px;width:10px;height:10px;border-radius:50%;background:var(--ink3)}
+.sw input:checked+i{background:var(--ink);border-color:var(--ink)}
+.sw input:checked+i::after{left:16px;background:var(--paper)}
+.sw input:focus-visible+i{outline:2px solid var(--accent);outline-offset:2px}
+.in,select.in{padding:3px 7px;border:1px solid var(--line2);border-radius:var(--r);background:var(--paper2);min-height:30px;max-width:100%}
+.mk{display:inline-block;font:700 11px var(--mono);width:16px;height:16px;line-height:16px;text-align:center;border-radius:50%;flex:none}
+.mk.pass{background:var(--ok);color:var(--paper)}
+.mk.fail{background:var(--bad);color:var(--paper)}
+.mk.skip{border:1px dashed var(--ink3);color:var(--ink3)}
+.mk.warn{background:var(--warn);color:var(--paper)}
+
+/* top bar: brand, the jump field (Ctrl-K), theme. Nothing else. */
+.top{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:12px;height:48px;padding:6px 16px;background:var(--paper);border-bottom:1px solid var(--line)}
+.brand{font-weight:650;letter-spacing:.01em;white-space:nowrap}
+.brand small{font-weight:400;color:var(--ink3);font-family:var(--mono);font-size:12px;margin-left:6px}
+.jump{flex:1;max-width:520px;margin:0 auto;display:flex;align-items:center;gap:8px;padding:5px 10px;border:1px solid var(--line2);border-radius:var(--r);background:var(--paper2);color:var(--ink2);text-align:left;min-height:34px}
+.jump{min-width:0}.jump:hover{border-color:var(--ink3)}
+.jump span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.top .sp{flex:0 0 auto}
+
+/* layout */
+.shell{display:grid;grid-template-columns:minmax(0,1fr)}
+.shell.dockopen{grid-template-columns:minmax(0,1fr) var(--dockw)}
+.main{padding:16px 20px 100px;min-width:0;max-width:1240px;width:100%;margin:0 auto}
+.shell.dockopen .main{margin:0;max-width:none}
+h2.sec{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--ink3);margin:0 0 6px;font-weight:600}
+section.blk{margin-bottom:22px}
+.panel{border:1px solid var(--line);background:var(--paper);border-radius:var(--r);padding:12px 14px;min-width:0}
+
+/* scope: lede, measures, heatmap */
+.lede{font-size:17px;line-height:1.4;margin:0 0 8px;max-width:760px}
+.lede b{font-weight:650}
+.calls{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+.calls button{border:1px solid var(--line2);background:var(--paper);border-radius:999px;padding:1px 10px;font-size:12.5px;min-height:26px;display:inline-flex;gap:6px;align-items:center}
+.calls button:hover{border-color:var(--ink3);background:var(--paper2)}
+.ctl{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:0 0 8px}
+.ctl .sp,.sp{flex:1}
+.hmwrap{overflow-x:auto;padding:4px 2px 8px;margin:0 -2px}
+.hm{display:block;min-width:640px;outline-offset:3px;border-radius:var(--r)}
+.hm svg{display:block;width:100%;height:auto;user-select:none;-webkit-user-select:none}
+.c{cursor:pointer}.c.l0{fill:var(--h0)}.c.l1{fill:var(--h1)}.c.l2{fill:var(--h2)}.c.l3{fill:var(--h3)}.c.l4{fill:var(--h4)}.c.nd{fill:url(#hatch)}
+.fm .c.l1{fill:var(--f1)}.fm .c.l2{fill:var(--f2)}.fm .c.l3{fill:var(--f3)}.fm .c.l4{fill:var(--f4)}
+.has .c:not(.in),.has .ft:not(.in){opacity:.32}
+.c.in{stroke:var(--ink);stroke-width:1.2}
+.ft{fill:var(--s2);stroke:var(--paper);stroke-width:1;pointer-events:none}.fm .ft{display:none}
+.cur{fill:none;stroke:var(--accent);stroke-width:2.2;pointer-events:none}
+.hm:not(:focus-visible) .cur.kb{opacity:0}
+.hl{font:10px var(--sans);fill:var(--ink3)}.ml{font:11px var(--sans);fill:var(--ink3);cursor:pointer}.ml:hover{fill:var(--ink);text-decoration:underline}
+.hmfoot{display:flex;gap:6px 22px;flex-wrap:wrap;align-items:center;margin-top:4px;font-size:12.5px;color:var(--ink3)}
+.legend{display:flex;align-items:center;gap:4px}.legend i{width:12px;height:12px;border-radius:2px;display:inline-block}
+.legend .tri{width:0;height:0;border:6px solid transparent;border-bottom-color:var(--s2);border-right-color:var(--s2);border-radius:0;margin-left:8px}
+.legend .hat{background:repeating-linear-gradient(135deg,var(--line2) 0 2px,transparent 2px 5px);border:1px solid var(--line2)}
+.dayread{display:flex;gap:8px 16px;align-items:center;flex-wrap:wrap;margin-top:8px;padding:8px 12px;border:1px solid var(--line);border-radius:var(--r);background:var(--paper2);min-height:44px}
+.dayread b{font-weight:650}.dayread .m{color:var(--ink2)}
+
+/* figures and charts */
+.figs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--line);background:var(--paper);border-radius:var(--r)}
+.fig{padding:10px 14px;border-right:1px solid var(--line);min-width:0}
+.fig:last-child{border-right:0}
+.fig .lb{font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--ink3);font-weight:600}
+.fig .big{font:600 24px/1.2 var(--sans);font-variant-numeric:tabular-nums}
+.fig .sub{color:var(--ink3);font-size:12.5px}
+.fig svg{display:block;max-width:100%;margin-top:2px}
+.up{color:var(--ok)}.down{color:var(--bad)}
+.charts{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:12px;margin-top:12px}
+.panel h3{margin:0 0 2px;font-size:13px}
+.panel .cap{margin:0 0 6px;color:var(--ink3);font-size:12.5px}
+.chart svg{display:block;width:100%;height:auto;overflow:visible}
+.chart text{fill:var(--ink3);font:10.5px var(--sans)}
+.chart .grid{stroke:var(--line);stroke-width:1}
+.chart .bar{cursor:pointer}.chart .bar:hover{opacity:.78}
+.hb{display:grid;grid-template-columns:minmax(70px,110px) minmax(0,1fr) 44px;gap:8px;align-items:center;padding:2px 0;font-size:12.5px}
+.hb .nm{font:12px var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hb .trk{height:9px;background:var(--paper2);border-radius:2px;overflow:hidden;display:flex}
+.hb .trk i{display:block;height:100%;background:var(--s1)}.hb .trk i+i{background:var(--s2)}
+.hb .vl{font:12px var(--mono);text-align:right;font-variant-numeric:tabular-nums}
+.key{display:flex;gap:4px 14px;flex-wrap:wrap;color:var(--ink3);font-size:12px;margin-top:6px}
+.key i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+
+/* rules section: toolbar, impact, rail */
+.rtools{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;margin:0 0 8px}
+.rtools label{font-size:12.5px;color:var(--ink3);display:inline-flex;gap:6px;align-items:center}
+.impact{border:1px solid var(--line);border-left:3px solid var(--line2);background:var(--paper);border-radius:var(--r);padding:8px 12px;margin:0 0 8px;font-size:13px;height:160px;overflow:auto}
+.impact.live{border-left-color:var(--accent);background:var(--accent-soft)}
+.impact b{font-weight:650}
+.impact ul{margin:4px 0 0;padding:0;list-style:none}
+.impact .hint{margin:6px 0 0;color:var(--ink3)}
+.impact .hint li{display:block;padding:2px 0}
+.vrow{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;padding:5px 10px;border-bottom:1px solid var(--line)}
+.vrow:last-child{border-bottom:0}
+.vrow small{color:var(--ink3);margin-left:auto}
+.impact li{display:flex;gap:7px;align-items:flex-start;padding:1px 0}
+.impact .none{color:var(--ink3)}
+.rail{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:var(--r);background:var(--paper);position:relative}
+.rgroup{padding:6px 10px;background:var(--paper2);border-bottom:1px solid var(--line);border-top:1px solid var(--line);font:600 12px var(--mono);display:flex;gap:10px;align-items:baseline}
+.rgroup:first-child{border-top:0}
+.rgroup small{font:12px var(--sans);color:var(--ink3);font-weight:400}
+.rrow{display:grid;grid-template-columns:30px 26px minmax(0,1fr) auto 110px 22px;gap:4px 8px;align-items:center;padding:3px 8px 3px 2px;border-bottom:1px solid var(--line);border-left:3px solid transparent;min-height:40px;position:relative;background:var(--paper)}
+.rrow:last-child{border-bottom:0}
+.rrow:hover{background:var(--paper2)}
+.rrow.open{background:var(--accent-soft);border-left-color:var(--accent)}
+.rrow.off .nm{color:var(--ink3);text-decoration:line-through}
+.rrow.lift{opacity:.45}
+.rrow.drop-above::before,.rrow.drop-below::after{content:"";position:absolute;left:0;right:0;height:3px;background:var(--accent);z-index:3}
+.rrow.drop-above::before{top:-2px}.rrow.drop-below::after{bottom:-2px}
+.rrow.held{outline:2px solid var(--accent);outline-offset:-2px}
+.rrow.any-ctx .nm{font-style:italic}
+.grip{border:0;background:transparent;color:var(--ink3);width:30px;height:34px;display:flex;align-items:center;justify-content:center;cursor:grab;touch-action:none;border-radius:var(--r);padding:0}
+.grip:hover{color:var(--ink);background:var(--paper2)}
+.grip svg{width:14px;height:14px;fill:currentColor;stroke:none}
+.rrow .n{font:11.5px var(--mono);color:var(--ink3);text-align:right}
+.rrow .n em{display:block;font-style:normal;font-size:10px;opacity:.75}
+.rrow .nmb{min-width:0;display:flex;flex-direction:column;gap:0;text-align:left;background:transparent;border:0;padding:3px 4px;color:inherit;border-radius:var(--r)}
+.rrow .nm{font:12.5px var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rrow .ds{font-size:12px;color:var(--ink3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rflags{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;align-items:center}
+.fl{font:11px var(--mono);border:1px solid var(--line2);border-radius:999px;padding:0 7px;color:var(--ink2);background:var(--paper);white-space:nowrap;display:inline-flex;gap:4px;align-items:center;min-height:20px}
+.fl.w{border-color:var(--warn);color:var(--warn);background:var(--warn-soft)}
+.fl.t{border-style:dashed}
+.rrow .mb{display:flex;align-items:center;gap:6px;font:11.5px var(--mono);color:var(--ink2)}
+.rrow .mb i{display:block;height:7px;background:var(--s1);border-radius:1px;min-width:1px}
+.rrow .mb span{min-width:34px;text-align:right}
+.trw{display:flex;justify-content:center}
+.rail-foot{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+.blocks{margin-top:14px}
+.brow{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:5px 10px;border-bottom:1px solid var(--line);min-height:36px}
+.brow:last-child{border-bottom:0}
+.brow.open{background:var(--accent-soft)}
+.brow button.nmb{border:0;background:transparent;text-align:left;font:12.5px var(--mono);padding:3px 4px}
+.brow small{color:var(--ink3)}
+.brow .tok{justify-self:start}
+
+/* change bar */
+.cbar{position:fixed;left:0;right:0;margin:0 auto;width:fit-content;bottom:12px;z-index:60;display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;background:var(--ink);color:var(--paper);border-radius:6px;padding:8px 12px;box-shadow:var(--shadow);max-width:calc(100vw - 24px)}
+.cbar .btn{background:var(--paper);color:var(--ink);min-height:30px}
+.cbar .btn.primary{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+.cbar .btn[disabled]{opacity:.5}
+.cbar .m{font-size:13px}
+.cbar[hidden]{display:none}
+
+/* dock */
+.dock{position:sticky;top:48px;height:calc(100dvh - 48px);border-left:1px solid var(--line);background:var(--bg);display:flex;flex-direction:column;min-width:0;container:dock/inline-size}
+.dock[hidden]{display:none}
+.dhead{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--paper)}
+.dhead h2{font:600 15px var(--mono);margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dhead .sub{font-size:12px;color:var(--ink3);white-space:nowrap}
+.dtools{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;padding:6px 12px;border-bottom:1px solid var(--line);background:var(--paper)}
+.dbody{flex:1;min-height:0;overflow:auto;position:relative}
+.dbody>*{display:none}
+.dbody[data-v=s] .p-sent,.dbody[data-v=y] .p-yaml,.dbody[data-v=f] .p-flow{display:block}
+.pane{padding:12px 14px;min-width:0}
+@container dock (min-width:680px){
+  .vflow{display:none}
+  .dbody{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr);overflow:hidden}
+  .dbody>*{overflow:auto;height:100%}
+  .dbody .p-flow{display:block;grid-column:2;grid-row:1;border-left:1px solid var(--line);background:var(--paper)}
+  .dbody[data-v=f] .p-sent{display:block}
+  .dbody .p-sent,.dbody .p-yaml{grid-column:1;grid-row:1}
+  .vf{display:none}
+}
+.dfoot{border-top:1px solid var(--line);padding:6px 12px;background:var(--paper);display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:12.5px}
+.rmeta{display:grid;gap:8px;margin-bottom:12px}
+.rmeta .r1{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
+.rmeta input.id{font:600 14px var(--mono);min-width:0;flex:1 1 160px}
+.rmeta input.ds{flex:1 1 100%}
+.ctxs{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+.chip{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line2);border-radius:999px;padding:0 4px 0 9px;font:12px var(--mono);background:var(--paper);min-height:24px}
+.chip button{border:0;background:transparent;padding:0 4px;color:var(--ink3);line-height:1;border-radius:50%}
+.chip button:hover{color:var(--ink)}
+.note{color:var(--ink3);font-size:12.5px}
+
+/* sentence builder */
+.sb{display:flex;flex-direction:column;gap:6px;font-size:13.5px}
+.kwl{font:700 11px var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--ink3);margin:8px 0 2px;display:flex;gap:8px;align-items:center}
+.kwl::after{content:"";flex:1;border-top:1px solid var(--line)}
+.gate{border-left:3px solid var(--ink);padding:2px 0 2px 8px;margin:2px 0}
+.gate.any{border-left-style:dashed}.gate.none{border-left-style:dotted}
+.gate .gate{margin-left:2px}
+.gh{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-height:30px;border-radius:var(--r);padding:0 2px}
+.gh .g{font:700 11.5px var(--mono);letter-spacing:.06em;text-transform:uppercase}
+.gh .g small{font:400 12px var(--sans);letter-spacing:0;text-transform:none;color:var(--ink3);margin-left:4px}
+.srow{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;min-height:34px;padding:2px 4px;border-radius:var(--r);border:1px solid transparent;position:relative}
+.srow:hover{background:var(--paper)}
+.srow.sel{background:var(--accent-soft);border-color:var(--accent)}
+.srow .cn{font:11px var(--mono);color:var(--ink3);text-transform:uppercase;letter-spacing:.06em;min-width:26px}
+.srow select,.srow input[type=text],.srow input[type=number]{padding:2px 6px;border:1px solid var(--line2);border-radius:var(--r);background:var(--paper2);min-height:28px;font-size:13px;max-width:100%}
+.srow select.f{font-family:var(--mono);max-width:150px}
+.srow select[data-f=operator]{max-width:112px}
+.srow .vw{display:inline-flex;gap:4px;flex:1 1 110px;min-width:0}
+.srow .vw input.v{flex:1 1 60px;min-width:0}
+.srow input.v{font-family:var(--mono);flex:1 1 90px;min-width:70px}
+.srow .more{margin-left:auto;border:0;background:transparent;width:28px;height:28px;border-radius:var(--r);color:var(--ink3)}
+.srow .more:hover{background:var(--paper2);color:var(--ink)}
+.srow.bad select,.srow.bad input{border-color:var(--bad)}
+.srow .mk{margin-left:2px}
+.srow.r-pass{background:var(--ok-soft)}.srow.r-fail{background:var(--bad-soft)}.srow.r-skip{opacity:.62}
+.tok{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--ink2);border-radius:var(--r);background:var(--paper2);padding:0 4px 0 7px;min-height:26px;font:12.5px var(--mono);color:var(--ink)}
+.tok.var{border-style:dashed;border-radius:999px;padding:0 4px 0 8px}
+.tok button{border:0;background:transparent;padding:0 3px;color:var(--ink2);min-height:22px;border-radius:2px}
+.tok button:hover{color:var(--ink);background:var(--line)}
+.tok .u{font-size:11px;color:var(--ink3)}
+.tok.ref{box-shadow:2px 2px 0 var(--line2)}
+.xp{margin:2px 0 4px 14px;border:1px dashed var(--line2);border-radius:var(--r);background:var(--paper);padding:4px 8px 6px;font-size:13px}
+.xp .xh{font-size:12px;color:var(--ink3);display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;margin-bottom:2px}
+.xp .xr{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:baseline;padding:1px 0;font:12.5px var(--mono)}
+.xp .xr span.o{font-family:var(--sans);color:var(--ink3)}
+.addrow{display:flex;flex-wrap:wrap;gap:6px;margin:3px 0 2px}
+.addbtn{border:1px dashed var(--line2);background:transparent;border-radius:var(--r);color:var(--ink2);padding:0 9px;min-height:28px;font-size:13px}
+.addbtn:hover{color:var(--ink);border-color:var(--ink3);background:var(--paper)}
+.checks{margin:10px 0 0;display:grid;gap:5px}
+.chk{display:flex;gap:8px;align-items:flex-start;padding:5px 8px;border-left:3px solid var(--bad);background:var(--bad-soft);border-radius:0 var(--r) var(--r) 0;font-size:12.5px}
+.chk.w{border-left-color:var(--warn);background:var(--warn-soft)}
+.chk.i{border-left-color:var(--line2);background:var(--paper2)}
+.plain{font:12.5px/1.5 var(--mono);color:var(--ink2);border:1px solid var(--line);background:var(--paper);border-radius:var(--r);padding:6px 10px;margin-bottom:10px;overflow-wrap:anywhere}
+.plain b{color:var(--ink)}
+.usedby{margin:0 0 10px;font-size:12.5px;color:var(--ink2)}
+.usedby button{border:1px solid var(--line2);background:var(--paper);border-radius:999px;font:12px var(--mono);padding:0 8px;margin:2px 3px 2px 0;min-height:22px}
+.menu{position:fixed;z-index:120;background:var(--paper);border:1px solid var(--line2);border-radius:var(--r);box-shadow:var(--shadow);min-width:200px;max-width:min(320px,calc(100vw - 16px));padding:4px;max-height:60dvh;overflow:auto}
+.menu button{display:flex;width:100%;text-align:left;border:0;background:transparent;padding:6px 10px;border-radius:var(--r);gap:8px;align-items:baseline;justify-content:space-between}
+.menu button[aria-selected=true],.menu button:hover{background:var(--ink);color:var(--paper)}
+.menu button small{opacity:.7;font-size:11.5px}
+.menu hr{border:0;border-top:1px solid var(--line);margin:3px 0}
+.menu .gt{font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--ink3);padding:4px 10px 0}
+
+/* flow (read-only) */
+.flow svg{display:block;width:100%;height:auto;overflow:visible}
+.flow text{font:11px var(--mono);fill:var(--ink)}
+.flow .t2{fill:var(--ink3);font:10.5px var(--sans)}
+.flow .nodeb{fill:var(--paper2);stroke:var(--line2);stroke-width:1}
+.flow .gbox{fill:none;stroke:var(--line2);stroke-width:1.4}
+.flow .pill{fill:var(--paper);stroke:var(--ink2);stroke-width:1.2}
+.flow .edge{stroke:var(--line2);stroke-width:1.5;fill:none}
+.flow .node{cursor:pointer}.flow .node:hover .nodeb{stroke:var(--ink)}
+.flow .node.refn .nodeb{stroke:var(--ink2);fill:var(--paper2)}
+.flow .node.pass .nodeb{stroke:var(--ok);fill:var(--ok-soft)}
+.flow .node.fail .nodeb{stroke:var(--bad);fill:var(--bad-soft)}
+.flow .node.skip .nodeb{stroke-dasharray:3 3;opacity:.7}
+.flow .node.sel .nodeb{stroke:var(--accent);stroke-width:2}
+.flow .mkc.pass{fill:var(--ok)}.flow .mkc.fail{fill:var(--bad)}.flow .mkc.skip{fill:none;stroke:var(--ink3)}
+.flow .mkt{fill:var(--paper);font:700 10px var(--mono)}.flow .mkc.skip+.mkt{fill:var(--ink3)}
+.flow .endn .pill{stroke-dasharray:4 3}
+.flow .node:focus-visible{outline:none}.flow .node:focus-visible .nodeb{stroke:var(--accent);stroke-width:2.5}
+.yamlpre{margin:0;font:12.5px/1.55 var(--mono);white-space:pre;overflow:auto;background:var(--paper);border:1px solid var(--line);border-radius:var(--r);padding:8px 10px;tab-size:2}
+.yamlpre .cm{color:var(--ink3)}
+.legendnote{font-size:12px;color:var(--ink3);margin-top:8px}
+
+/* dry run and trace */
+.verdict{border:1px solid var(--line2);border-left-width:4px;border-radius:var(--r);padding:6px 10px;margin:0 0 10px;font-size:13px}
+.verdict.pass{border-color:var(--ok);background:var(--ok-soft)}
+.verdict.fail{border-color:var(--bad);background:var(--bad-soft)}
+.verdict.skip{border-style:dashed}
+
+/* dialogs, palette, tooltip, toast */
+dialog{border:1px solid var(--line2);border-radius:6px;background:var(--paper);color:var(--ink);padding:0;box-shadow:var(--shadow);max-width:min(760px,calc(100vw - 24px));width:100%}
+dialog::backdrop{background:rgba(10,14,12,.45)}
+.dh{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line)}
+.dh h2{font-size:14px;margin:0;flex:1}
+.db{padding:12px 14px;max-height:68dvh;overflow:auto}
+.df{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;align-items:center;padding:10px 14px;border-top:1px solid var(--line)}
+#pal{margin:10vh auto 0;max-width:min(620px,calc(100vw - 24px))}
+#pal input{width:100%;border:0;border-bottom:1px solid var(--line);background:transparent;padding:12px 14px;font-size:15px;border-radius:6px 6px 0 0}
+#pal input:focus-visible{outline-offset:-2px}
+#pal ul{list-style:none;margin:0;padding:6px;max-height:52dvh;overflow:auto}
+#pal li{padding:6px 10px;border-radius:var(--r);display:flex;gap:10px;align-items:baseline;cursor:pointer}
+#pal li[aria-selected=true]{background:var(--ink);color:var(--paper)}
+#pal li .m{margin-left:auto;font-size:12px;opacity:.75;white-space:nowrap}
+#pal li .nm{font-family:var(--mono)}
+#pal li.gt{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--ink3);padding:6px 10px 2px;cursor:default}
+#pal .ft{padding:6px 14px;border-top:1px solid var(--line);font-size:12px;color:var(--ink3)}
+.dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 14px;margin:0;font-size:13px}
+.dl dt{color:var(--ink3)}.dl dd{margin:0;font-family:var(--mono);overflow-wrap:anywhere}
+.diff{font:12.5px/1.5 var(--mono);border:1px solid var(--line);border-radius:var(--r);overflow:auto;max-height:46dvh;background:var(--paper)}
+.diff div{padding:0 10px;white-space:pre}
+.diff .a{background:var(--ok-soft)}.diff .d{background:var(--bad-soft)}.diff .g{color:var(--ink3);background:var(--paper2)}
+.diff .a::before{content:"+ "}.diff .d::before{content:"- "}.diff .c::before{content:"  "}
+.ordl{margin:0;padding:0;list-style:none;border:1px solid var(--line);border-radius:var(--r)}
+.ordl li{display:grid;grid-template-columns:26px 22px minmax(0,1fr) auto;gap:8px;padding:3px 10px;border-bottom:1px solid var(--line);font:12.5px var(--mono);align-items:center}
+.ordl li:last-child{border-bottom:0}.ordl li.mv{background:var(--accent-soft)}
+.ordl .n{color:var(--ink3);text-align:right}
+.tip{position:fixed;z-index:150;pointer-events:none;background:var(--ink);color:var(--paper);border-radius:var(--r);padding:5px 9px;font-size:12.5px;max-width:260px}
+.tip[hidden]{display:none}
+#toast{position:fixed;left:0;right:0;margin:0 auto;width:fit-content;max-width:calc(100vw - 24px);bottom:70px;z-index:200;display:grid;gap:6px;justify-items:center}
+#toast div{background:var(--ink);color:var(--paper);border-radius:var(--r);padding:6px 12px;box-shadow:var(--shadow);display:flex;gap:12px;align-items:center;font-size:13px}
+#toast button{border:1px solid var(--paper);background:transparent;color:var(--paper);border-radius:var(--r);padding:1px 8px}
+.ghost-drag{position:fixed;z-index:210;pointer-events:none;background:var(--paper);border:1px solid var(--accent);box-shadow:var(--shadow);border-radius:var(--r);padding:4px 10px;font:12.5px var(--mono)}
+body.dragging{cursor:grabbing;user-select:none}
+
+@media (max-width:1279px){:root{--dockw:560px}}
+@media (max-width:1023px){
+  .shell.dockopen{grid-template-columns:minmax(0,1fr)}
+  .dock{position:fixed;inset:48px 0 0 0;z-index:40;border-left:0;height:auto}
+}
+@media (max-width:760px){
+  .main{padding:12px 16px 110px}
+  .figs{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .fig:nth-child(2){border-right:0}.fig:nth-child(-n+2){border-bottom:1px solid var(--line)}
+  .charts{grid-template-columns:minmax(0,1fr)}
+  .rrow{grid-template-columns:30px 22px minmax(0,1fr) 22px;grid-template-areas:'g n b t' '. . f f';padding-right:6px}
+  .rrow>.grip{grid-area:g}.rrow>.n{grid-area:n}.rrow>.nmb{grid-area:b}.rrow>.trw{grid-area:t}.rrow>.rflags{grid-area:f;justify-content:flex-start;padding-bottom:4px}
+  .impact{height:210px}
+  .rrow .mb{display:none}
+  .top .brand small,.jump kbd{display:none}
+  .rtools label{flex:1 1 100%;min-width:0}.rtools label select{flex:1;min-width:0;width:0}
+  .rtools .sp{display:none}
+  .jump{margin:0}
+  .lede{font-size:16px}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<a class="skiplink" href="#main">Skip to content</a>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-link" viewBox="0 0 16 16"><path d="M6.5 9.5l3-3M5 8L3.6 9.4a2.4 2.4 0 003.4 3.4L8.4 11.4M11 8l1.4-1.4A2.4 2.4 0 009 3.2L7.6 4.6"/></symbol>
+    <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></symbol>
+    <symbol id="i-x" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></symbol>
+    <symbol id="i-up" viewBox="0 0 16 16"><path d="M3 10l5-5 5 5"/></symbol>
+    <symbol id="i-down" viewBox="0 0 16 16"><path d="M3 6l5 5 5-5"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 16 16"><path d="M6 3L3 6l3 3M3 6h6a4 4 0 010 8H6"/></symbol>
+    <symbol id="i-redo" viewBox="0 0 16 16"><path d="M10 3l3 3-3 3M13 6H7a4 4 0 000 8h3"/></symbol>
+    <symbol id="i-dots" viewBox="0 0 16 16"><circle cx="3.5" cy="8" r=".6"/><circle cx="8" cy="8" r=".6"/><circle cx="12.5" cy="8" r=".6"/></symbol>
+    <symbol id="i-grip" viewBox="0 0 16 16"><circle cx="6" cy="3.5" r="1.3"/><circle cx="10" cy="3.5" r="1.3"/><circle cx="6" cy="8" r="1.3"/><circle cx="10" cy="8" r="1.3"/><circle cx="6" cy="12.5" r="1.3"/><circle cx="10" cy="12.5" r="1.3"/></symbol>
+    <symbol id="i-theme" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5"/><path d="M8 3a5 5 0 000 10z" fill="currentColor"/></symbol>
+    <symbol id="i-caret" viewBox="0 0 16 16"><path d="M6 4l4 4-4 4"/></symbol>
+  </defs>
+</svg>
+
+<header class="top">
+  <div class="brand">qbt-rules<small id="ver">0.11.6</small></div>
+  <button class="jump" id="jump" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K"><svg class="i"><use href="#i-search"/></svg><span>Jump to a rule, day, shared block or command</span><kbd>Ctrl K</kbd></button>
+  <button class="btn ghost icon-only" id="theme" type="button" aria-label="Toggle light and dark"><svg class="i"><use href="#i-theme"/></svg></button>
+</header>
+
+<div class="shell" id="shell">
+  <main class="main" id="main" tabindex="-1">
+    <section class="blk" id="scope" aria-labelledby="h-scope">
+      <h2 class="sec" id="h-scope">Scope</h2>
+      <p class="lede" id="lede"></p>
+      <div class="calls" id="calls"></div>
+      <div class="ctl">
+        <div class="seg" role="group" aria-label="Heatmap measure" id="mseg"></div>
+        <span class="sp"></span>
+        <div class="seg" role="group" aria-label="Range presets" id="pseg"></div>
+      </div>
+      <div class="hmwrap" id="hmwrap"><div class="hm" id="hm" role="grid" tabindex="0" aria-label="Year heatmap, one cell per day. Arrow keys move, Shift extends a range, Enter selects the day, 1 to 4 change the measure, Escape clears."></div></div>
+      <div class="hmfoot"><span class="legend" id="legend"></span><span id="hint"></span></div>
+      <div class="dayread" id="dayread" aria-live="off"></div>
+      <div class="sr" id="hmlive" aria-live="polite"></div>
+    </section>
+
+    <section class="blk" id="stats" aria-label="Figures for the scope">
+      <div class="figs" id="figs"></div>
+      <div class="charts">
+        <div class="panel chart" id="ch-time"></div>
+        <div class="panel" id="ch-ctx"></div>
+      </div>
+    </section>
+
+    <section class="blk" id="rules" aria-labelledby="h-rules">
+      <h2 class="sec" id="h-rules">Rules, in the order they run</h2>
+      <div class="rtools" id="rtools"></div>
+      <div class="impact" id="impact" aria-live="polite"></div>
+      <ol class="rail" id="rail" aria-label="Rules in execution order"></ol>
+      <div class="rail-foot" id="railfoot"></div>
+      <div class="blocks">
+        <h2 class="sec">Shared blocks and values</h2>
+        <div class="rail" id="blocks"></div>
+      </div>
+    </section>
+  </main>
+
+  <aside class="dock" id="dock" hidden aria-label="Rule studio">
+    <div class="dhead" id="dhead"></div>
+    <div class="dtools" id="dtools"></div>
+    <div class="dbody" id="dbody" data-v="s">
+      <section class="pane p-sent" id="p-sent" aria-label="Sentence"></section>
+      <section class="pane p-yaml" id="p-yaml" aria-label="YAML"></section>
+      <section class="pane p-flow flow" id="p-flow" aria-label="Flow"></section>
+    </div>
+    <div class="dfoot" id="dfoot"></div>
+  </aside>
+</div>
+
+<div class="cbar" id="cbar" hidden role="region" aria-label="Unsaved changes"></div>
+
+<dialog id="pal" aria-label="Jump">
+  <input id="pq" type="text" role="combobox" aria-expanded="true" aria-controls="pl" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="Rule, shared block, date (12 mar, march, last 30 days), measure, command">
+  <ul id="pl" role="listbox"></ul>
+  <div class="ft"><kbd>Up</kbd> <kbd>Down</kbd> choose, <kbd>Enter</kbd> run, <kbd>Esc</kbd> close</div>
+</dialog>
+<dialog id="dlg-diff" aria-labelledby="dd-t"></dialog>
+<dialog id="dlg-job" aria-labelledby="dj-t"></dialog>
+<dialog id="dlg-name" aria-labelledby="dn-t"></dialog>
+<div class="tip" id="tip" hidden></div>
+<div id="toast" aria-live="polite"></div>
+<div class="sr" id="live" aria-live="polite"></div>
+
+<script>
+'use strict';
+/* ===== helpers ===== */
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=n=>Math.round(n).toLocaleString('en-GB');
+const pad=n=>String(n).padStart(2,'0');
+const clone=o=>JSON.parse(JSON.stringify(o));
+const tryS=(f,d)=>{try{return f()}catch(e){return d}};
+const store={get:k=>tryS(()=>localStorage.getItem(k),null),set:(k,v)=>tryS(()=>localStorage.setItem(k,v)),del:k=>tryS(()=>localStorage.removeItem(k))};
+const sess={get:k=>tryS(()=>sessionStorage.getItem(k),null),set:(k,v)=>tryS(()=>sessionStorage.setItem(k,v)),del:k=>tryS(()=>sessionStorage.removeItem(k))};
+const pc1=v=>(v>=10?v.toFixed(0):v>=1?v.toFixed(1):v>0?v.toFixed(2):'0')+'%';
+const pct=(a,b)=>b?100*a/b:0;
+const mins=s=>s<90?Math.round(s)+' s':s<5400?(s/60).toFixed(1)+' min':(s/3600).toFixed(1)+' h';
+const ico=(n,c='')=>`<svg class="i ${c}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+const plural=(n,a,b)=>n+' '+(n===1?a:(b||a+'s'));
+
+/* ===== dates: day 0 = Sun 21 Dec 2025, day 364 = Sun 20 Dec 2026 (UTC; the mock's "today") ===== */
+const DAY=864e5,START=Date.UTC(2025,11,21),N=365,TODAY=N-1;
+const MS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],ML=['January','February','March','April','May','June','July','August','September','October','November','December'];
+const DS=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],DL=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+const dt=d=>new Date(START+d*DAY);
+const DOW=Array.from({length:N},(_,d)=>(dt(d).getUTCDay()+6)%7);
+const ISO=Array.from({length:N},(_,d)=>{const x=dt(d);return x.getUTCFullYear()+'-'+pad(x.getUTCMonth()+1)+'-'+pad(x.getUTCDate())});
+const MON=Array.from({length:N},(_,d)=>dt(d).getUTCMonth());
+const fromIso=s=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(s||'');if(!m)return null;const d=Math.round((Date.UTC(+m[1],+m[2]-1,+m[3])-START)/DAY);return d>=0&&d<N?d:null};
+const dm=d=>dt(d).getUTCDate()+' '+MS[MON[d]];
+const dlab=d=>DS[DOW[d]]+' '+dm(d);
+const rangeLab=(a,b)=>a===b?dlab(a):(MON[a]===MON[b]?dt(a).getUTCDate()+'–'+dm(b):dm(a)+' – '+dm(b));
+const NOW_TS=Date.UTC(2026,11,20,14,20)/1000;
+
+/* ===== seeded generator ===== */
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const R=mulberry32(20261220);
+const gauss=()=>{let u=0,v=0;while(!u)u=R();while(!v)v=R();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v)};
+const pois=l=>{if(l<=0)return 0;if(l>40)return Math.max(0,Math.round(l+Math.sqrt(l)*gauss()));const L=Math.exp(-l);let k=0,p=1;do{k++;p*=R()}while(p>L);return k-1};
+const logn=(med,s)=>med*Math.exp(s*gauss());
+
+/* ===== catalogs (names from docs/wiki/Available-Fields, Conditions, Actions) ===== */
+const FIELDS=[['info.name','str'],['info.state','str'],['info.category','str'],['info.tags','str'],['info.size','size'],['info.progress','num'],['info.ratio','num'],['info.num_seeds','num'],['info.num_leechs','num'],['info.seeding_time','num'],['info.added_on','time'],['info.completion_on','time'],['info.tracker','str'],['info.save_path','str'],['info.force_start','bool'],['trackers.url','str'],['trackers.msg','str'],['files.name','str'],['files.size','size'],['peers.client','str'],['properties.total_wasted','size']];
+const FT=Object.fromEntries(FIELDS);
+const OPS={str:['==','!=','contains','not_contains','matches','in','not_in'],num:['==','!=','>','<','>=','<=','in','not_in'],size:['==','!=','>','<','>=','<=','larger_than','smaller_than'],time:['older_than','newer_than'],bool:['==','!=']};
+const OPL={'==':'is','!=':'is not','>':'above','<':'below','>=':'at least','<=':'at most',larger_than:'larger than',smaller_than:'smaller than',contains:'contains',not_contains:'lacks',matches:'matches',in:'is one of',not_in:'is none of',older_than:'older than',newer_than:'newer than'};
+const flabel=k=>{const [g,f]=k.split('.');return (g==='info'?'':g.replace(/s$/,'')+' ')+f.replace(/_/g,' ')};
+const ACT={stop:{l:'pause',p:[]},start:{l:'resume',p:[]},force_start:{l:'force start',p:[]},release_force_start:{l:'release force start',p:[]},recheck:{l:'recheck',p:[]},reannounce:{l:'reannounce',p:[]},delete_torrent:{l:'delete',p:[{n:'delete_files',k:'bool',t:['with files','keep files']}]},set_category:{l:'set category',p:[{n:'category',k:'str',ph:'category'}]},add_tag:{l:'add tag',p:[{n:'tags',k:'list',ph:'tag, tag'}]},remove_tag:{l:'remove tag',p:[{n:'tags',k:'list',ph:'tag, tag'}]},set_tags:{l:'replace tags',p:[{n:'tags',k:'list',ph:'tag, tag'}]},set_upload_limit:{l:'limit upload to',p:[{n:'limit',k:'int',ph:'bytes/s'}]},set_download_limit:{l:'limit download to',p:[{n:'limit',k:'int',ph:'bytes/s'}]},set_top_priority:{l:'move to top',p:[]},set_bottom_priority:{l:'move to bottom',p:[]},set_file_priority:{l:'set file priority',p:[{n:'priority',k:'int',ph:'0-7'},{n:'pattern',k:'str',ph:'pattern'}]},notify:{l:'notify',p:[{n:'service',k:'enum',o:['discord','slack','ntfy','generic']},{n:'message',k:'str',ph:'message, {name}'}]},arr_blocklist:{l:'blocklist in',p:[{n:'service',k:'enum',o:['sonarr','radarr']},{n:'remove_from_client',k:'bool',t:['and remove from client','keep in client']},{n:'search',k:'bool',t:['and re-search','no re-search']}]}};
+const CTXS=['on_added','on_completed','cron','nightly','weekly-cleanup','manual'];
+const CTXSRC={on_added:'qBittorrent hook: torrent added (one torrent)',on_completed:'qBittorrent hook: torrent finished (one torrent)',cron:'timer: every 30 minutes (all torrents)',nightly:'timer: 03:00 (all torrents)','weekly-cleanup':'timer: Sunday 04:00 (all torrents)',manual:'CLI or dashboard (all torrents)'};
+
+/* ===== the model: refs and rules exactly as rules.yml holds them (mock data) ===== */
+const L=(f,o,v)=>({field:f,operator:o,value:v});
+const REF=n=>({$ref:n});
+const BASE={
+refs:{
+  vars:{min_ratio:2.0,protected_categories:['keep','archive'],idle_seconds:1209600},
+  conditions:{
+    'private-tracker':{any:[L('trackers.url','contains','.private'),L('trackers.url','contains','torrentleech.org')]},
+    'public-tracker':{none:[REF('conditions.private-tracker')]},
+    'protected':{any:[L('info.category','in','${vars.protected_categories}'),L('info.tags','contains','permanent')]},
+    'well-seeded':{all:[L('info.ratio','>=','${vars.min_ratio}'),L('info.num_leechs','==',0)]}
+  },
+  actions:{
+    'file-private':[{type:'set_category',params:{category:'private'}},{type:'add_tag',params:{tags:['private']}}],
+    'notify-removed':[{type:'notify',params:{service:'ntfy',message:'Removed {name}: {state}'}}]
+  }
+},
+rules:[
+{id:'blocklist-executables',note:'executables never belong in a media torrent',desc:'Blocklist releases that ship executables',enabled:true,context:['on_added'],stop:true,cond:{any:[L('files.name','matches','(?i)\\.(exe|scr|bat)$')]},act:[{type:'arr_blocklist',params:{service:'sonarr',remove_from_client:true,search:true}}]},
+{id:'file-private-trackers',note:'private torrents are filed first; later on_added rules never see them',desc:'File private-tracker torrents under their own category',enabled:true,context:['on_added'],stop:true,cond:{all:[REF('conditions.private-tracker')]},act:[REF('actions.file-private')]},
+{id:'tag-hd-movies',desc:'Tag 1080p, 2160p and 4K movies as hd',enabled:true,context:['on_added'],stop:false,cond:{all:[L('info.name','matches','(?i).*(1080p|2160p|4k).*'),L('info.category','==','movies')]},act:[{type:'add_tag',params:{tags:['hd']}}]},
+{id:'tag-private-hd',desc:'Tag private HD releases',enabled:true,context:['on_added'],stop:false,cond:{all:[REF('conditions.private-tracker'),L('info.name','matches','(?i).*(1080p|2160p|4k).*')]},act:[{type:'add_tag',params:{tags:['hd-private']}}]},
+{id:'tag-unregistered',desc:'Tag torrents the tracker has dropped (runs in every context)',enabled:true,context:[],stop:false,cond:{any:[L('trackers.msg','contains','unregistered')]},act:[{type:'add_tag',params:{tags:['unregistered']}}]},
+{id:'tag-big-completed',desc:'Tag finished torrents over 10 GB',enabled:true,context:['on_completed'],stop:false,cond:{all:[L('info.size','larger_than','10GB')]},act:[{type:'add_tag',params:{tags:['large']}}]},
+{id:'cap-upload-huge',desc:'Cap upload on very large torrents',enabled:false,context:['on_completed'],stop:false,cond:{all:[L('info.size','larger_than','50GB')]},act:[{type:'set_upload_limit',params:{limit:5242880}}]},
+{id:'stop-well-seeded',note:'ratio threshold lives in refs.vars.min_ratio',desc:'Pause torrents that are seeded well enough',enabled:true,context:['cron'],stop:false,cond:{all:[REF('conditions.well-seeded')],none:[REF('conditions.protected')]},act:[{type:'stop'}]},
+{id:'unstall-near-complete',desc:'Nudge stalled downloads that are almost done',enabled:true,context:['cron','manual'],stop:false,cond:{all:[L('info.state','==','stalledDL'),L('info.progress','>',0.9)]},act:[{type:'recheck'},{type:'reannounce'}]},
+{id:'force-start-private-low-ratio',desc:'Force-start private torrents that are under ratio',enabled:true,context:['cron'],stop:false,cond:{all:[L('info.ratio','<',1.0),REF('conditions.private-tracker')]},act:[{type:'force_start'},{type:'add_tag',params:{tags:['force-seeding']}}]},
+{id:'release-force-seed',desc:'Hand force-seeded torrents back to the queue',enabled:true,context:['cron'],stop:false,cond:{all:[L('info.tags','contains','force-seeding'),L('info.ratio','>=',1.0)]},act:[{type:'release_force_start'},{type:'remove_tag',params:{tags:['force-seeding']}}]},
+{id:'stop-idle-public',desc:'Pause public torrents that idled for two weeks',enabled:true,context:['nightly'],stop:false,cond:{all:[L('info.state','==','stalledUP'),L('info.seeding_time','>','${vars.idle_seconds}'),REF('conditions.public-tracker')]},act:[{type:'stop'}]},
+{id:'remove-errored',desc:'Notify and remove torrents in an error state',enabled:true,context:['nightly'],stop:false,cond:{any:[L('info.state','in',['error','missingFiles'])]},act:[REF('actions.notify-removed'),{type:'delete_torrent',params:{delete_files:false}}]},
+{id:'delete-old-seeded',note:'weekly: the only rule that deletes files',desc:'Delete old torrents that reached ratio 1',enabled:true,context:['weekly-cleanup'],stop:true,cond:{all:[L('info.completion_on','older_than','30 days'),L('info.ratio','>=',1.0)],none:[REF('conditions.protected')]},act:[{type:'delete_torrent',params:{delete_files:true}}]}
+]};
+/* expected matches per job, per context (drives the generator; a rule that can never run gets none) */
+const RATE={'blocklist-executables':{on_added:.012},'file-private-trackers':{on_added:.28},'tag-hd-movies':{on_added:.22},'tag-private-hd':{},'tag-unregistered':{on_added:.03,cron:.01},'tag-big-completed':{on_completed:.1},'cap-upload-huge':{},'stop-well-seeded':{cron:1.5},'unstall-near-complete':{cron:.35,manual:.35},'force-start-private-low-ratio':{cron:.8},'release-force-seed':{cron:.25},'stop-idle-public':{nightly:1.4},'remove-errored':{nightly:.25},'delete-old-seeded':{'weekly-cleanup':7}};
+const RULE_IDS=BASE.rules.map(r=>r.id);
+
+/* ===== a year of per-day aggregates (what a rollup table would hold) ===== */
+const INC=[fromIso('2026-03-09'),fromIso('2026-03-15')],OUT=fromIso('2026-06-17');
+const HOL=d=>(d>=fromIso('2026-08-08')&&d<=fromIso('2026-08-16'))?.07:(d>=fromIso('2025-12-24')&&d<=fromIso('2025-12-27'))?.15:1;
+const lamAdded=(wd,h)=>{const we=wd>=5;let b=h<7?(we?.45:.15):h<9?(we?.9:.6):h<12?(we?1.6:.9):h<18?(we?2:.9):(we?3.2:2.4);if(wd===4&&h>=18)b*=1.3;return b};
+const MED={on_added:.9,on_completed:.8,cron:6,nightly:42,'weekly-cleanup':95,manual:8};
+const ACTN=Object.fromEntries(BASE.rules.map(r=>[r.id,r.act.length+(r.act.some(a=>a.$ref==='actions.file-private'||a.$ref==='actions.notify-removed')?1:0)]));
+const D=Array.from({length:N},(_,d)=>{
+  const wd=DOW[d],hol=HOL(d),o={n:0,f:0,run:0,ex:0,c:{},cf:{},hN:Array(24).fill(0),hF:Array(24).fill(0),r:{}};
+  CTXS.forEach(c=>{o.c[c]=0;o.cf[c]=0});
+  if(d===OUT)return o;
+  const inc=d>=INC[0]&&d<=INC[1],pf=inc?.32:.008;
+  for(let h=0;h<24;h++){
+    const k={on_added:pois(lamAdded(wd,h)*hol*.9),on_completed:pois(lamAdded(wd,h)*hol*.36),cron:hol<.5?(h%3?0:2):2,nightly:h===3?1:0,'weekly-cleanup':(wd===6&&h===4)?1:0,manual:(h>8&&h<22)?pois(.03):0};
+    for(const c of CTXS){const j=k[c];if(!j)continue;let f=0;for(let i=0;i<j;i++)if(R()<pf)f++;
+      o.c[c]+=j;o.cf[c]+=f;o.n+=j;o.f+=f;o.hN[h]+=j;o.hF[h]+=f;
+      for(let i=0;i<j;i++)o.run+=logn(MED[c],.45)*(inc?2.6:1)}
+  }
+  for(const id of RULE_IDS){let m=0;for(const c in RATE[id])m+=pois(o.c[c]*RATE[id][c]*(inc?.5:1));o.r[id]=m;o.ex+=m*ACTN[id]*.85}
+  o.ex=Math.round(o.ex);return o;
+});
+const quant=(arr,p)=>{const s=[...arr].sort((a,b)=>a-b);return s.length?s[Math.min(s.length-1,Math.floor(p*s.length))]:0};
+const MEAS=['jobs','failures','duration','actions'];
+const MK={jobs:{d:'n',h:'hN',lab:'Jobs'},failures:{d:'f',h:'hF',lab:'Failures'},duration:{d:'run',lab:'Run time'},actions:{d:'ex',lab:'Actions applied'}};
+const TH={};for(const m of MEAS){const v=D.map(a=>a[MK[m].d]).filter(x=>x>0);TH[m]=m==='failures'?[1,3,10]:[quant(v,.3),quant(v,.6),quant(v,.88)]}
+const lvl=(m,v)=>{const t=TH[m];return v<=0?0:v<=t[0]?1:v<=t[1]?2:v<=t[2]?3:4};
+const failLv=a=>a.f===0?0:a.f/a.n>.25?3:a.f/a.n>.05?2:1;
+const mfmt=(m,v)=>m==='jobs'?fmt(v)+' jobs':m==='failures'?fmt(v)+' failed':m==='duration'?mins(v)+' run':fmt(v)+' applied';
+
+function agg(a,b){
+  const o={n:0,f:0,run:0,ex:0,days:0,c:{},cf:{},r:{},hN:Array(24).fill(0),hF:Array(24).fill(0)};
+  CTXS.forEach(c=>{o.c[c]=0;o.cf[c]=0});RULE_IDS.forEach(i=>o.r[i]=0);
+  for(let d=a;d<=b;d++){const x=D[d];if(x.n)o.days++;o.n+=x.n;o.f+=x.f;o.run+=x.run;o.ex+=x.ex;
+    CTXS.forEach(c=>{o.c[c]+=x.c[c];o.cf[c]+=x.cf[c]});RULE_IDS.forEach(i=>o.r[i]+=x.r[i]||0);
+    for(let h=0;h<24;h++){o.hN[h]+=x.hN[h];o.hF[h]+=x.hF[h]}}
+  return o;
+}
+/* failed jobs for the debug inspector (the real queue keeps them only for queue.cleanup_after, 7 days by default) */
+const ERRS=[['AuthenticationError','Authentication to qBittorrent failed at http://qbittorrent:8080: Forbidden (IP banned after repeated failed logins)'],['RequestTimeoutError','qBittorrent at http://qbittorrent:8080 did not answer in time (5 s to connect, 30 s to answer)'],['ConnectionError','Cannot reach qBittorrent at http://qbittorrent:8080: Connection refused']];
+function failedJobs(a,b){
+  const out=[],r=mulberry32(a*977+b*31+7);const hx=n=>{let s='';for(let i=0;i<n;i++)s+=Math.floor(r()*16).toString(16);return s};
+  for(let d=b;d>=a&&out.length<5;d--){const x=D[d];let k=Math.min(x.f,5);for(let i=0;i<k&&out.length<5;i++){
+    const h=Math.floor(r()*24),m=Math.floor(r()*60),c=CTXS.filter(c=>x.cf[c]>0)[Math.floor(r()*CTXS.filter(c=>x.cf[c]>0).length)]||'cron',e=ERRS[d>=INC[0]&&d<=INC[1]?0:Math.floor(r()*3)];
+    const t0=Date.UTC(2025,11,21)+d*DAY+(h*60+m)*6e4,one=c==='on_added'||c==='on_completed';
+    out.push({id:hx(8)+'-'+hx(4)+'-'+hx(4)+'-'+hx(4)+'-'+hx(12),status:'failed',context:c,dry_run:false,hash:one?hx(40):null,created_at:new Date(t0).toISOString().slice(0,19)+'+00:00',started_at:new Date(t0+800).toISOString().slice(0,19)+'+00:00',completed_at:new Date(t0+5800).toISOString().slice(0,19)+'+00:00',cls:e[0],error:e[1]});}}
+  return out;
+}
+
+/* ===== model state, undo/redo (one history for order, rules and shared blocks) ===== */
+let MODEL=clone(BASE),SAVED=clone(BASE);
+{const d=sess.get('qr7-draft');if(d)tryS(()=>{const m=JSON.parse(d);if(m&&m.rules&&m.refs)MODEL=m},0)}
+const H={u:[],r:[]};
+const snap=()=>JSON.stringify(MODEL);
+const dirty=()=>snap()!==JSON.stringify(SAVED);
+function persist(){if(dirty())sess.set('qr7-draft',snap());else sess.del('qr7-draft')}
+function edit(label,fn,opt={}){H.u.push({l:label,s:snap()});if(H.u.length>200)H.u.shift();H.r=[];fn(MODEL);persist();modelChanged({...opt,label})}
+function undo(){const e=H.u.pop();if(!e)return;H.r.push({l:e.l,s:snap()});MODEL=JSON.parse(e.s);persist();modelChanged({undone:e.l,label:'Undo '+e.l,full:true})}
+function redo(){const e=H.r.pop();if(!e)return;H.u.push({l:e.l,s:snap()});MODEL=JSON.parse(e.s);persist();modelChanged({redone:e.l,label:'Redo '+e.l,full:true})}
+const ruleOf=(id,m=MODEL)=>m.rules.find(r=>r.id===id);
+const GK=['all','any','none'];
+const isRef=x=>!!x&&typeof x==='object'&&x.$ref!==undefined;
+const isGroup=x=>!!x&&typeof x==='object'&&!isRef(x)&&GK.some(k=>k in x);
+const refKind=r=>String(r).startsWith('actions.')?'actions':'conditions';
+const refName=r=>String(r).replace(/^(conditions|actions)\./,'');
+const refBody=(m,r)=>(m.refs[refKind(r)]||{})[refName(r)];
+const VARRE=/^\$\{vars\.([A-Za-z_]\w*)\}$/;
+const varOf=v=>typeof v==='string'&&VARRE.test(v)?VARRE.exec(v)[1]:null;
+const valTxt=v=>Array.isArray(v)?v.join(', '):String(v);
+const ctxOf=r=>r.context&&r.context.length?r.context:null;
+const share=(a,b)=>{const x=ctxOf(a),y=ctxOf(b);return !x||!y||x.some(c=>y.includes(c))};
+
+function expandActs(m,list,seen=[]){const out=[];for(const a of list||[]){if(isRef(a)){if(!seen.includes(a.$ref)){const b=refBody(m,a.$ref);if(Array.isArray(b))out.push(...expandActs(m,b,[...seen,a.$ref]))}}else out.push(a)}return out}
+function leavesX(m,c,seen=[]){const out=[];if(!c)return out;for(const k of GK)(c[k]||[]).forEach(it=>{if(isRef(it)){if(!seen.includes(it.$ref)){const b=refBody(m,it.$ref);if(b&&!Array.isArray(b))out.push(...leavesX(m,b,[...seen,it.$ref]))}}else if(isGroup(it))out.push(...leavesX(m,it,seen));else out.push(it)});return out}
+const writes=(m,r)=>{const s=new Set();expandActs(m,r.act).forEach(a=>{if(['add_tag','remove_tag','set_tags'].includes(a.type))s.add('info.tags');if(a.type==='set_category')s.add('info.category')});return s};
+const reads=(m,r)=>new Set(leavesX(m,r.cond).map(l=>l.field));
+const deletes=(m,r)=>expandActs(m,r.act).some(a=>a.type==='delete_torrent'||(a.type==='arr_blocklist'&&a.params&&a.params.remove_from_client));
+const hasCond=c=>GK.some(k=>c[k]&&c[k].length);
+function atoms(c){const a=new Set();const add=(it,neg)=>{const p=neg?'!':'';if(isRef(it))a.add(p+it.$ref);else if(isGroup(it)&&it.all&&!neg&&Object.keys(it).length===1)it.all.forEach(x=>add(x,false));else a.add(p+JSON.stringify(it))};(c.all||[]).forEach(x=>add(x,false));(c.none||[]).forEach(x=>add(x,true));return a}
+/* conservative: true only when every torrent R matches is certain to match E (E's atoms are all in R) */
+function implies(R,E){const ce=E.cond,cr=R.cond;if((ce.any||[]).length&&JSON.stringify(ce.any)!==JSON.stringify(cr.any||[]))return false;const ar=atoms(cr);for(const x of atoms(ce))if(!ar.has(x))return false;return true}
+
+/* order relations between rules that share a context (heuristic, see the write-up) */
+function relations(m,rules){
+  const out=[],ix=Object.fromEntries(rules.map((r,i)=>[r.id,i]));
+  const mk=(k,E,Rr,txt,extra='')=>out.push({k,e:E.id,r:Rr.id,key:k+'|'+E.id+'|'+Rr.id+'|'+extra,text:txt});
+  for(let j=0;j<rules.length;j++){const Rr=rules[j];if(!Rr.enabled)continue;
+    for(let i=0;i<j;i++){const E=rules[i];if(!E.enabled||!share(E,Rr))continue;
+      if(E.stop){if(implies(Rr,E))mk('unreach',E,Rr,`${Rr.id} can never run: ${E.id} (#${i+1}, stops on match) already matches everything it would.`);
+        else mk('narrow',E,Rr,`${Rr.id} skips torrents ${E.id} (#${i+1}) already matched, because that rule stops on match.`)}
+      if(deletes(m,E))mk('del',E,Rr,`${Rr.id} skips torrents that ${E.id} (#${i+1}) removes.`);
+    }}
+  for(let i=0;i<rules.length;i++)for(let j=0;j<rules.length;j++){if(i===j)continue;const W=rules[i],Rd=rules[j];if(!W.enabled||!Rd.enabled||!share(W,Rd))continue;
+    const w=writes(m,W),rd=reads(m,Rd);for(const f of w)if(rd.has(f)){
+      if(i<j)mk('dep',W,Rd,`${Rd.id} reads ${f}, which ${W.id} sets first (the engine re-reads the torrent after each applied action).`,f);
+      else mk('stale',W,Rd,`${Rd.id} reads ${f} before ${W.id} (#${i+1}) sets it, so it sees the old value.`,f)}}
+  return out;
+}
+function moveImpact(rules,id,to){
+  const from=rules.findIndex(r=>r.id===id),after=rules.slice(),[x]=after.splice(from,1);after.splice(to,0,x);
+  const b=relations(MODEL,rules),a=relations(MODEL,after),kb=new Set(b.map(r=>r.key)),ka=new Set(a.map(r=>r.key));
+  const lo=Math.min(from,to),hi=Math.max(from,to),crossed=rules.filter((r,i)=>i>=lo&&i<=hi&&r.id!==id);
+  return {from,to,after,added:a.filter(r=>!kb.has(r.key)),removed:b.filter(r=>!ka.has(r.key)),crossed,sharing:crossed.filter(r=>share(r,x)&&r.enabled&&x.enabled)};
+}
+/* what changed in the order versus the saved file: ids not on the longest increasing run are "moved" */
+function orderDiff(){
+  const a=SAVED.rules.map(r=>r.id),b=MODEL.rules.map(r=>r.id),com=b.filter(i=>a.includes(i)),pos=com.map(i=>a.indexOf(i));
+  const n=pos.length,len=Array(n).fill(1),prev=Array(n).fill(-1);let best=-1;
+  for(let i=0;i<n;i++){for(let j=0;j<i;j++)if(pos[j]<pos[i]&&len[j]+1>len[i]){len[i]=len[j]+1;prev[i]=j}if(best<0||len[i]>len[best])best=i}
+  const keep=new Set();for(let i=best;i>=0;i=prev[i])keep.add(com[i]);
+  return {moved:com.filter(i=>!keep.has(i)),added:b.filter(i=>!a.includes(i)),removed:a.filter(i=>!b.includes(i))};
+}
+function changeSummary(){
+  const od=orderDiff(),edited=MODEL.rules.filter(r=>{const s=ruleOf(r.id,SAVED);return s&&JSON.stringify(s)!==JSON.stringify(r)}).map(r=>r.id);
+  const refs=[];for(const k of ['vars','conditions','actions'])for(const n of new Set([...Object.keys(MODEL.refs[k]||{}),...Object.keys(SAVED.refs[k]||{})]))if(JSON.stringify((MODEL.refs[k]||{})[n])!==JSON.stringify((SAVED.refs[k]||{})[n]))refs.push(k+'.'+n);
+  return {...od,edited,refs,any:od.moved.length+od.added.length+od.removed.length+edited.length+refs.length>0};
+}
+
+/* ===== YAML (emit only; the real app patches text with ruamel.yaml, the mock never parses) ===== */
+function ys(v){if(typeof v==='number'||typeof v==='boolean')return String(v);if(v===null)return 'null';const s=String(v);if(s==='')return "''";if(VARRE.test(s))return s;if(/^[A-Za-z_][\w.\-\/ ]*$/.test(s)&&!/^(true|false|null|yes|no|on|off)$/i.test(s)&&!/ $/.test(s))return s;return "'"+s.replace(/'/g,"''")+"'"}
+function ylines(v,ind){
+  const p=' '.repeat(ind),out=[];
+  if(Array.isArray(v))v.forEach(it=>{if(it&&typeof it==='object'&&!Array.isArray(it)){const l=ylines(it,ind+2);l[0]=p+'- '+l[0].trimStart();out.push(...l)}else out.push(p+'- '+ys(it))});
+  else for(const [k,x] of Object.entries(v)){if(x===undefined)continue;
+    if(x&&typeof x==='object'){const emp=Array.isArray(x)?!x.length:!Object.keys(x).length;
+      if(emp)out.push(p+k+': '+(Array.isArray(x)?'[]':'{}'));
+      else if(Array.isArray(x)&&x.every(i=>typeof i!=='object'))out.push(p+k+': ['+x.map(ys).join(', ')+']');
+      else{out.push(p+k+':');out.push(...ylines(x,ind+2))}}
+    else out.push(p+k+': '+ys(x))}
+  return out;
+}
+const condY=c=>{const o={};for(const k of GK)if(c[k]&&c[k].length)o[k]=c[k].map(it=>isGroup(it)?condY(it):it);return o};
+const ruleObj=r=>({id:r.id,meta:r.desc?{description:r.desc}:undefined,enabled:r.enabled,context:!r.context.length?undefined:r.context.length===1?r.context[0]:r.context,stop_on_match:r.stop?true:undefined,conditions:condY(r.cond),actions:r.act});
+const ruleYaml=r=>{const l=ylines([ruleObj(r)],2);return (r.note?['  # '+r.note]:[]).concat(l)};
+function fileYaml(m){
+  const out=['# rules.yml: rules run top to bottom, once per torrent. Order is the only priority.'],rf={};
+  for(const k of ['vars','conditions','actions'])if(m.refs[k]&&Object.keys(m.refs[k]).length)rf[k]=k==='conditions'?Object.fromEntries(Object.entries(m.refs[k]).map(([n,b])=>[n,condY(b)])):m.refs[k];
+  if(Object.keys(rf).length){out.push('refs:');out.push(...ylines(rf,2));out.push('')}
+  out.push('rules:');m.rules.forEach((r,i)=>{if(i)out.push('');out.push(...ruleYaml(r))});
+  return out;
+}
+function lineDiff(a,b){
+  const n=a.length,m=b.length,t=Array.from({length:n+1},()=>new Int32Array(m+1));
+  for(let i=n-1;i>=0;i--)for(let j=m-1;j>=0;j--)t[i][j]=a[i]===b[j]?t[i+1][j+1]+1:Math.max(t[i+1][j],t[i][j+1]);
+  const out=[];let i=0,j=0;while(i<n&&j<m){if(a[i]===b[j]){out.push(['c',a[i]]);i++;j++}else if(t[i+1][j]>=t[i][j+1]){out.push(['d',a[i]]);i++}else{out.push(['a',b[j]]);j++}}
+  while(i<n)out.push(['d',a[i++]]);while(j<m)out.push(['a',b[j++]]);return out;
+}
+
+/* ===== checks (stand-in for POST /api/rules/validate; the server stays the source of truth) ===== */
+function opOk(f,o){const t=FT[f]||'str';return OPS[t].includes(o)}
+function checkTarget(m,cond,act,self){
+  const out=[];
+  const leaf=(l,p)=>{if(isRef(l)){const b=refBody(m,l.$ref);if(b===undefined)out.push({lvl:'e',p,text:`Shared block ${l.$ref} does not exist.`});else if(self&&cycles(m,l.$ref,self))out.push({lvl:'e',p,text:`${l.$ref} would refer back to this block.`});return}
+    if(!FT[l.field]){out.push({lvl:'e',p,text:`Unknown field ${l.field||'(none)'}.`});return}
+    if(!opOk(l.field,l.operator))out.push({lvl:'e',p,text:`${l.field} is ${FT[l.field]==='str'?'text':FT[l.field]}; "${OPL[l.operator]||l.operator}" does not apply.`});
+    if(l.value===''||l.value===undefined||(Array.isArray(l.value)&&!l.value.length))out.push({lvl:'e',p,text:`${l.field} needs a value.`});
+    const v=varOf(l.value);if(v&&!(v in m.refs.vars))out.push({lvl:'e',p,text:`Variable vars.${v} is not defined.`})};
+  const grp=(c,p)=>{for(const k of GK){if(!c[k])continue;if(!c[k].length)out.push({lvl:'w',p:p+'/'+k,text:`An empty ${k} group is ignored.`});c[k].forEach((it,i)=>{const q=p+'/'+k+'/'+i;if(isGroup(it))grp(it,q);else leaf(it,q)})}};
+  if(cond){grp(cond,'c');if(!hasCond(cond)&&act)out.push({lvl:'w',p:'c',text:expandActs(m,act).some(a=>a.type==='delete_torrent')?'No conditions: this rule deletes every torrent that reaches it.':'No conditions: this rule matches every torrent in its context.'})}
+  if(act){if(!act.length)out.push({lvl:'e',p:'a',text:'A rule needs at least one action.'});
+    act.forEach((a,i)=>{const p='a/'+i;if(isRef(a)){if(refBody(m,a.$ref)===undefined)out.push({lvl:'e',p,text:`Shared block ${a.$ref} does not exist.`});else if(self&&cycles(m,a.$ref,self))out.push({lvl:'e',p,text:`${a.$ref} would refer back to this block.`});return}
+      const d=ACT[a.type];if(!d){out.push({lvl:'e',p,text:`Unknown action ${a.type}.`});return}
+      for(const q of d.p){const v=(a.params||{})[q.n];if((q.k==='str'||q.k==='list')&&(v===undefined||v===''||(Array.isArray(v)&&!v.length)))out.push({lvl:'e',p,text:`${a.type} needs ${q.n}.`});if(q.k==='enum'&&!v)out.push({lvl:'e',p,text:`${a.type} needs ${q.n}.`})}
+      if(a.type==='delete_torrent'&&(!a.params||a.params.delete_files===undefined))out.push({lvl:'w',p,text:'delete_torrent without delete_files also deletes the files.'})})}
+  return out;
+}
+function cycles(m,ref,self){const seen=new Set();const walk=r=>{if(r===self)return true;if(seen.has(r))return false;seen.add(r);const b=refBody(m,r);if(!b)return false;const all=[];if(Array.isArray(b))b.forEach(x=>isRef(x)&&all.push(x.$ref));else{const w=c=>GK.forEach(k=>(c[k]||[]).forEach(it=>isRef(it)?all.push(it.$ref):isGroup(it)&&w(it)));w(b)}return all.some(walk)};return walk(ref)}
+function allIssues(m){const out=[];const ids={};m.rules.forEach((r,i)=>{ids[r.id]=(ids[r.id]||0)+1;if(!r.id)out.push({lvl:'e',rule:r.id,text:`Rule ${i+1} needs an id.`});checkTarget(m,r.cond,r.act).forEach(x=>out.push({...x,rule:r.id}))});
+  for(const k in ids)if(ids[k]>1)out.push({lvl:'e',rule:k,text:`Duplicate id ${k}: a collision would merge two rules in by_rule.`});
+  for(const n in m.refs.conditions)checkTarget(m,m.refs.conditions[n],null,'conditions.'+n).forEach(x=>out.push({...x,rule:'conditions.'+n}));
+  for(const n in m.refs.actions)checkTarget(m,null,m.refs.actions[n],'actions.'+n).forEach(x=>out.push({...x,rule:'actions.'+n}));
+  return out}
+function usedBy(m,ref){const out=[];const has=(c)=>{let f=false;const w=x=>GK.forEach(k=>(x[k]||[]).forEach(it=>isRef(it)?(it.$ref===ref&&(f=true)):isGroup(it)&&w(it)));w(c);return f};
+  m.rules.forEach(r=>{const hit=refKind(ref)==='actions'?r.act.some(a=>a.$ref===ref):has(r.cond);if(hit)out.push({t:'rule',id:r.id})});
+  for(const n in m.refs.conditions)if(refKind(ref)==='conditions'&&has(m.refs.conditions[n]))out.push({t:'ref',id:'conditions.'+n});
+  for(const n in m.refs.actions)if(refKind(ref)==='actions'&&m.refs.actions[n].some(a=>a.$ref===ref))out.push({t:'ref',id:'actions.'+n});
+  return out}
+const varUses=(m,v)=>{let n=0;const tok='${vars.'+v+'}';const w=o=>{if(typeof o==='string'){if(o===tok)n++}else if(Array.isArray(o))o.forEach(w);else if(o&&typeof o==='object')Object.values(o).forEach(w)};w(m.rules);w(m.refs.conditions);w(m.refs.actions);return n};
+
+/* ===== a sample torrent evaluator for the dry-run overlay (mock; the real one is POST /api/rules/preview, not built) ===== */
+const TORR=[
+ {id:'ubuntu',label:'ubuntu-24.04.1 desktop ISO (public, seeding)',info:{name:'ubuntu-24.04.1-desktop-amd64.iso',state:'uploading',category:'linux',tags:'',size:6.1e9,progress:1,ratio:3.4,num_seeds:41,num_leechs:0,seeding_time:3.1e6,completion_on:NOW_TS-41*86400,added_on:NOW_TS-42*86400},trackers:[{url:'https://torrent.ubuntu.com/announce',msg:''}],files:[{name:'ubuntu-24.04.1-desktop-amd64.iso'}]},
+ {id:'dune',label:'Dune.Part.Two 2160p (private tracker, new)',info:{name:'Dune.Part.Two.2024.2160p.UHD.BluRay.x265-GRP',state:'downloading',category:'movies',tags:'',size:58e9,progress:.04,ratio:0,num_seeds:12,num_leechs:3,seeding_time:0,completion_on:0,added_on:NOW_TS-60},trackers:[{url:'https://tracker.torrentleech.org/a/9f3c/announce',msg:''}],files:[{name:'Dune.Part.Two.2024.2160p.UHD.BluRay.x265-GRP.mkv'}]},
+ {id:'show',label:'The.Show S02E05 1080p (public, stalled at 93%)',info:{name:'The.Show.S02E05.1080p.WEB.h264-GRP',state:'stalledDL',category:'tv',tags:'',size:2.4e9,progress:.93,ratio:.1,num_seeds:0,num_leechs:0,seeding_time:0,completion_on:0,added_on:NOW_TS-7200},trackers:[{url:'udp://tracker.opentrackers.org:1337/announce',msg:'unregistered torrent'}],files:[{name:'The.Show.S02E05.1080p.WEB.h264-GRP.mkv'}]},
+ {id:'suite',label:'Cracked.Suite.2024 (public, ships an .exe)',info:{name:'Cracked.Suite.2024.Complete',state:'downloading',category:'misc',tags:'',size:3.2e9,progress:.01,ratio:0,num_seeds:5,num_leechs:1,seeding_time:0,completion_on:0,added_on:NOW_TS-30},trackers:[{url:'udp://tracker.opentrackers.org:1337/announce',msg:''}],files:[{name:'setup.exe'},{name:'readme.txt'}]},
+ {id:'distro',label:'Linux.Distro.Collection (public, 95 days old, ratio 1.8)',info:{name:'Linux.Distro.Collection.2023',state:'stalledUP',category:'misc',tags:'old',size:21e9,progress:1,ratio:1.8,num_seeds:2,num_leechs:0,seeding_time:4.4e6,completion_on:NOW_TS-95*86400,added_on:NOW_TS-96*86400},trackers:[{url:'udp://tracker.opentrackers.org:1337/announce',msg:''}],files:[{name:'distro-a.iso'},{name:'distro-b.iso'}]},
+ {id:'concert',label:'Concert.2019 1080p (private, ratio 0.6)',info:{name:'Concert.2019.1080p.BluRay.x264-GRP',state:'uploading',category:'movies',tags:'',size:14e9,progress:1,ratio:.6,num_seeds:8,num_leechs:2,seeding_time:9e5,completion_on:NOW_TS-12*86400,added_on:NOW_TS-13*86400},trackers:[{url:'https://tracker.iptorrents.com/a/77/announce.private',msg:''}],files:[{name:'Concert.2019.1080p.BluRay.x264-GRP.mkv'}]}
+];
+const parseSize=s=>{const m=/^\s*([\d.]+)\s*([KMGT]?)i?B?\s*$/i.exec(String(s));if(!m)return Number(s);return Number(m[1])*Math.pow(1024,'KMGT'.indexOf(m[2].toUpperCase())+1)};
+const parseDur=s=>{const m=/^\s*(\d+)\s*(second|minute|hour|day|week)s?\s*$/i.exec(String(s));return m?Number(m[1])*{second:1,minute:60,hour:3600,day:86400,week:604800}[m[2].toLowerCase()]:Number(s)};
+const resolveV=(m,v)=>{const n=varOf(v);return n&&n in m.refs.vars?m.refs.vars[n]:v};
+const fieldVals=(t,f)=>{const [g,p]=f.split('.');if(g==='info')return [t.info[p]];if(g==='trackers')return t.trackers.map(x=>x[p]??'');if(g==='files')return t.files.map(x=>x[p]??'');return []};
+const NEGOP=['!=','not_in','not_contains'];
+function one(op,a,e,f){
+  const s=String(a??'').toLowerCase();
+  switch(op){
+    case '==':return typeof a==='number'?a===Number(e):s===String(e).toLowerCase();
+    case '!=':return typeof a==='number'?a!==Number(e):s!==String(e).toLowerCase();
+    case '>':return Number(a)>(FT[f]==='size'?parseSize(e):Number(e));case '<':return Number(a)<(FT[f]==='size'?parseSize(e):Number(e));
+    case '>=':return Number(a)>=(FT[f]==='size'?parseSize(e):Number(e));case '<=':return Number(a)<=(FT[f]==='size'?parseSize(e):Number(e));
+    case 'larger_than':return Number(a)>parseSize(e);case 'smaller_than':return Number(a)<parseSize(e);
+    case 'contains':return s.includes(String(e).toLowerCase());case 'not_contains':return !s.includes(String(e).toLowerCase());
+    case 'matches':{let src=String(e),fl='';if(src.startsWith('(?i)')){src=src.slice(4);fl='i'}try{return new RegExp(src,fl).test(String(a??''))}catch(x){return false}}
+    case 'in':return (Array.isArray(e)?e:String(e).split(',')).map(x=>String(x).trim().toLowerCase()).includes(s);
+    case 'not_in':return !(Array.isArray(e)?e:String(e).split(',')).map(x=>String(x).trim().toLowerCase()).includes(s);
+    case 'older_than':return a>0&&NOW_TS-a>parseDur(e);case 'newer_than':return a>0&&NOW_TS-a<=parseDur(e);
+  }return false;
+}
+function testLeaf(m,t,l){
+  const vals=fieldVals(t,l.field),e=resolveV(m,l.value);let r;
+  if(!vals.length)r=NEGOP.includes(l.operator);else r=NEGOP.includes(l.operator)?vals.every(v=>one(l.operator,v,e,l.field)):vals.some(v=>one(l.operator,v,e,l.field));
+  const sh=vals.slice(0,2).map(v=>typeof v==='number'?(Number.isInteger(v)?String(v):v.toFixed(2)):String(v||'""')).join(', ')+(vals.length>2?' (+'+(vals.length-2)+')':'');
+  return {r,actual:sh};
+}
+/* evaluate a group object (rule conditions, nested group or ref body); trace keys are builder paths, "$" enters a ref body */
+function evalGroup(m,c,t,tr,path,depth=0){
+  let ok=true;
+  for(const k of GK){const list=c[k];if(!list||!list.length)continue;let res=k!=='any',skip=false;const gp=path+'/'+k;
+    list.forEach((it,i)=>{const p=gp+'/'+i;if(skip){markSkip(m,it,tr,p);return}
+      let v;
+      if(isRef(it)){const b=depth<8?refBody(m,it.$ref):undefined;v=b&&!Array.isArray(b)?evalGroup(m,b,t,tr,p+'/$',depth+1):false;tr[p]={st:(k==='none'?!v:v)?'pass':'fail'}}
+      else if(isGroup(it)){v=evalGroup(m,it,t,tr,p,depth+1);tr[p]={st:(k==='none'?!v:v)?'pass':'fail'}}
+      else{const x=testLeaf(m,t,it);v=x.r;tr[p]={st:(k==='none'?!v:v)?'pass':'fail',actual:x.actual}}
+      if(k==='all'&&!v){res=false;skip=true}else if(k==='any'&&v){res=true;skip=true}else if(k==='none'&&v){res=false;skip=true}});
+    tr[gp]={st:res?'pass':'fail'};if(!res)ok=false}
+  return ok;
+}
+function markSkip(m,it,tr,p){tr[p]={st:'skip'};if(isGroup(it))for(const k of GK)(it[k]||[]).forEach((x,i)=>markSkip(m,x,tr,p+'/'+k+'/'+i))}
+function traceRule(m,r,t){const tr={};const ok=evalGroup(m,r.cond,t,tr,'c');
+  const acts=expandActs(m,r.act),notes=[];r.act.forEach((a,i)=>{const p='a/'+i;if(!ok){tr[p]={st:'skip',note:'not reached'};return}
+    const idem=(b)=>b?{st:'skip',note:'already applied, skipped'}:{st:'pass',note:'would run'};
+    if(isRef(a)){const body=refBody(m,a.$ref)||[];tr[p]={st:'pass',note:'would run '+body.length+' action'+(body.length===1?'':'s')};return}
+    if(a.type==='add_tag'){const have=String(t.info.tags).split(',').map(x=>x.trim());tr[p]=idem((a.params.tags||[]).every(x=>have.includes(x)))}
+    else if(a.type==='set_category')tr[p]=idem(t.info.category===(a.params||{}).category);else tr[p]={st:'pass',note:'would run'}});
+  return {ok,tr,acts};}
+function runTrace(m,rules,t,ctx){
+  const res={};let stopped=null,gone=null;
+  for(const r of rules){
+    if(!r.enabled){res[r.id]={st:'skip',why:'disabled'};continue}
+    const rc=ctxOf(r);if(rc&&!rc.includes(ctx)){res[r.id]={st:'skip',why:ctx?`context ${ctx} is not in this rule's list`:'the job has no context'};continue}
+    if(stopped){res[r.id]={st:'skip',why:`stopped by ${stopped} (stop on match)`};continue}
+    if(gone){res[r.id]={st:'skip',why:`${gone} already removed this torrent`};continue}
+    const x=traceRule(m,r,t);res[r.id]={st:x.ok?'match':'nomatch',why:x.ok?'matched':'conditions not met'};
+    if(x.ok){if(deletes(m,r))gone=r.id;if(r.stop)stopped=r.id}
+  }
+  return res;
+}
+
+/* ===== state and routing: everything lives in the hash, so reload, back and sub-path serving work ===== */
+const S={m:'jobs',sel:null,anchor:null,cur:TODAY,r:null,b:null,v:'s',g:'file',t:'',c:'on_added'};
+function parseHash(){
+  const q=new URLSearchParams(location.hash.replace(/^#\/?\??/,''));
+  S.m=MEAS.includes(q.get('m'))?q.get('m'):'jobs';
+  const a=fromIso(q.get('from')),b=fromIso(q.get('to'));S.sel=a!==null&&b!==null?[Math.min(a,b),Math.max(a,b)]:null;
+  S.r=q.get('r')&&ruleOf(q.get('r'))?q.get('r'):null;
+  const bb=q.get('b');S.b=!S.r&&bb&&/^[ca]\./.test(bb)&&refBody(MODEL,(bb[0]==='c'?'conditions.':'actions.')+bb.slice(2))!==undefined?bb:null;
+  S.v=['s','f','y'].includes(q.get('v'))?q.get('v'):'s';
+  S.g=q.get('g')==='ctx'?'ctx':'file';
+  S.t=TORR.some(x=>x.id===q.get('t'))?q.get('t'):'';
+  S.c=CTXS.includes(q.get('c'))||q.get('c')==='-'?q.get('c'):'on_added';
+}
+function build(o={}){
+  const s={...S,...o},q=new URLSearchParams();
+  if(s.m!=='jobs')q.set('m',s.m);if(s.sel){q.set('from',ISO[s.sel[0]]);q.set('to',ISO[s.sel[1]])}
+  if(s.r)q.set('r',s.r);else if(s.b)q.set('b',s.b);
+  if((s.r||s.b)&&s.v!=='s')q.set('v',s.v);if(s.g==='ctx')q.set('g','ctx');if(s.t){q.set('t',s.t);q.set('c',s.c)}
+  const t=q.toString();return '#/'+(t?'?'+t:'');
+}
+function nav(o,replace){const h=build(o);if(replace){history.replaceState(null,'',location.pathname+location.search+h);apply()}else if(location.hash===h)apply();else location.hash=h}
+function apply(){parseHash();renderScope();renderStats();renderRules();renderDock();renderBar()}
+function modelChanged(o={}){
+  if(!o.keepLast)LAST=null;
+  if(S.r&&!ruleOf(S.r))S.r=null;
+  if(o.renamed){S.r=o.renamed;history.replaceState(null,'',location.pathname+location.search+build({}))}
+  renderScopeLite();renderRules(o);renderDock(o);renderBar(o);
+  if(o.label&&!o.quiet)say(o.label);
+}
+const say=t=>{$('#live').textContent='';setTimeout(()=>$('#live').textContent=t,30)};
+function toast(msg,act,fn,ms=5200){const t=document.createElement('div');t.innerHTML='<span></span>'+(act?'<button type="button"></button>':'');t.firstChild.textContent=msg;if(act){const b=$('button',t);b.textContent=act;b.onclick=()=>{fn();t.remove()}}$('#toast').append(t);if(ms)setTimeout(()=>t.remove(),ms);return t}
+const tip=$('#tip');
+function showTip(html,x,y){tip.innerHTML=html;tip.hidden=false;const w=tip.offsetWidth,h=tip.offsetHeight;tip.style.left=Math.max(8,Math.min(innerWidth-w-8,x-w/2))+'px';tip.style.top=Math.max(8,y-h-14)+'px'}
+const hideTip=()=>{tip.hidden=true};
+
+/* ===== scope: lede, calls, controls ===== */
+const rg=()=>S.sel||[0,N-1];
+const scopeLabel=()=>S.sel?rangeLab(S.sel[0],S.sel[1]):'the last 12 months';
+function renderScopeLite(){/* rule changes alter nothing in the scope except the unreachable call-out */renderCalls()}
+function renderScope(){renderControls();renderHeat();renderDayRead();renderLede();renderCalls()}
+function renderControls(){
+  $('#mseg').innerHTML=MEAS.map((m,i)=>`<button type="button" data-m="${m}" aria-pressed="${S.m===m}" title="Key ${i+1}">${MK[m].lab}</button>`).join('');
+  const pre=[['Year',0],['90 d',89],['30 d',29],['7 d',6]],[a,b]=rg(),on=k=>S.sel&&S.sel[1]===TODAY&&S.sel[1]-S.sel[0]===k||(!S.sel&&k===0);
+  $('#pseg').innerHTML=pre.map(([l,k])=>`<button type="button" data-p="${k}" aria-pressed="${k===0?!S.sel:!!(S.sel&&S.sel[1]===TODAY&&S.sel[1]-S.sel[0]===k)}">${l}</button>`).join('');
+  $('#hm').dataset.m=S.m;
+}
+$('#mseg').onclick=e=>{const b=e.target.closest('[data-m]');if(b)nav({m:b.dataset.m},true)};
+$('#pseg').onclick=e=>{const b=e.target.closest('[data-p]');if(!b)return;const k=+b.dataset.p;nav({sel:k?[TODAY-k,TODAY]:null},true)};
+function renderLede(){
+  const [a,b]=rg(),g=agg(a,b),top=RULE_IDS.reduce((x,y)=>g.r[y]>g.r[x]?y:x,RULE_IDS[0]);
+  $('#lede').innerHTML=g.n?`In <b>${esc(scopeLabel())}</b> qbt-rules ran <b>${fmt(g.n)}</b> jobs over ${plural(g.days,'day')}. <b>${pc1(pct(g.f,g.n))}</b> failed, ${fmt(g.ex)} actions were applied, and <span class="mono">${esc(top)}</span> matched most (${fmt(g.r[top])}).`:`<b>${esc(scopeLabel())}</b>: no jobs were recorded.`;
+}
+function renderCalls(){
+  const [a,b]=rg();let worst=-1,wr=0,busy=-1,nod=[];
+  for(let d=a;d<=b;d++){const x=D[d];if(!x.n){nod.push(d);continue}if(x.n>=20&&x.f/x.n>wr){wr=x.f/x.n;worst=d}if(busy<0||x.n>D[busy].n)busy=d}
+  const un=relations(MODEL,MODEL.rules).filter(r=>r.k==='unreach'),c=[];
+  if(worst>=0&&wr>=.1)c.push(`<button type="button" data-day="${worst}"><span class="mk fail" aria-hidden="true">✕</span>Worst day ${esc(dlab(worst))}: ${pc1(wr*100)} failed</button>`);
+  if(busy>=0)c.push(`<button type="button" data-day="${busy}">Busiest ${esc(dlab(busy))}: ${fmt(D[busy].n)} jobs</button>`);
+  if(nod.length)c.push(`<button type="button" data-day="${nod[0]}">${plural(nod.length,'day')} with no jobs: ${esc(dlab(nod[0]))}${nod.length>1?' and more':''}</button>`);
+  un.slice(0,2).forEach(r=>c.push(`<button type="button" data-rule="${esc(r.r)}"><span class="mk warn" aria-hidden="true">!</span>${esc(r.r)} can never run</button>`));
+  $('#calls').innerHTML=c.join('');
+}
+$('#calls').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.day){const d=+b.dataset.day;selectRange(d,d);$('#hm').focus({preventScroll:true})}else if(b.dataset.rule){openRule(b.dataset.rule)}};
+
+/* ===== heatmap: 0005's year heatmap (measures, range select, drill to day, keyboard) ===== */
+const CELL=14,P=17,LX=30,TY=22,COLS=Math.floor((N-1+6)/7)+1,HW=LX+COLS*P,HH=TY+7*P;
+const colOf=d=>Math.floor((d+6)/7);
+function renderHeat(){
+  const m=S.m,rows=Array.from({length:7},()=>'');
+  for(let d=0;d<N;d++){
+    const a=D[d],x=LX+colOf(d)*P,y=TY+DOW[d]*P,v=a[MK[m].d],l=a.n===0?-1:lvl(m,v),fl=failLv(a),sz=[0,4,7,11][fl];
+    rows[DOW[d]]+=`<rect id="c${d}" role="gridcell" class="c ${l<0?'nd':'l'+l}" data-d="${d}" x="${x}" y="${y}" width="${CELL}" height="${CELL}" rx="2.5" aria-label="${esc(dlab(d)+': '+(a.n?fmt(a.n)+' jobs, '+a.f+' failed':'no jobs recorded'))}"/>`+(fl&&m!=='failures'?`<path class="ft" data-d="${d}" d="M${x+CELL} ${y+CELL-sz}V${y+CELL}H${x+CELL-sz}Z"/>`:'');
+  }
+  let ml='';for(let d=0;d<N;d++)if(DOW[d]===0&&dt(d).getUTCDate()<=7)ml+=`<text class="ml" x="${LX+colOf(d)*P}" y="12" data-mon="${MON[d]}" data-d="${d}">${MS[MON[d]]}</text>`;
+  const wl=[0,2,4].map(r=>`<text class="hl" x="0" y="${TY+r*P+11}">${DS[r]}</text>`).join('');
+  $('#hm').classList.toggle('fm',m==='failures');
+  $('#hm').innerHTML=`<svg viewBox="0 0 ${HW} ${HH}"><defs><pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="5" fill="var(--paper2)"/><line x1="0" y1="0" x2="0" y2="5" stroke="var(--line2)" stroke-width="2"/></pattern></defs>${ml}${wl}${rows.map(r=>`<g role="row">${r}</g>`).join('')}<rect id="cur" class="cur kb" width="${CELL+4}" height="${CELL+4}" rx="3.5"/></svg>`;
+  const t=TH[m];
+  $('#legend').innerHTML=`<span>Fewer</span>${[0,1,2,3,4].map(i=>`<i style="background:var(${m==='failures'?(i?'--f'+i:'--h0'):'--h'+i})"></i>`).join('')}<span>more</span><span class="tri" title="Corner mark: failed share"></span><span>failed share</span><i class="hat" title="No jobs recorded"></i><span>no data</span>`;
+  $('#hint').innerHTML=`<kbd>←</kbd><kbd>→</kbd> week, <kbd>↑</kbd><kbd>↓</kbd> day, <kbd>Shift</kbd> extends, <kbd>Enter</kbd> selects, <kbd>1</kbd>-<kbd>4</kbd> measure`;
+  paintSel();placeCur();
+}
+function paintSel(pre){const s=pre||S.sel,svg=$('#hm svg');if(!svg)return;svg.classList.toggle('has',!!s);
+  $$('#hm .c, #hm .ft').forEach(e=>{const d=+e.dataset.d;e.classList.toggle('in',!!s&&d>=s[0]&&d<=s[1])});
+  $$('#hm .c').forEach(e=>e.setAttribute('aria-selected',!!s&&+e.dataset.d>=s[0]&&+e.dataset.d<=s[1]))}
+function placeCur(){const c=$('#cur');if(!c)return;const d=S.cur;c.setAttribute('x',LX+colOf(d)*P-2);c.setAttribute('y',TY+DOW[d]*P-2);$('#hm').setAttribute('aria-activedescendant','c'+d)}
+function dayLine(d){const a=D[d];return a.n?`<b>${esc(dlab(d))}</b> <span class="m">${fmt(a.n)} jobs, ${a.f} failed (${pc1(pct(a.f,a.n))}), ${mins(a.run)} run time, ${fmt(a.ex)} actions applied</span>`:`<b>${esc(dlab(d))}</b> <span class="m">no jobs recorded (the worker was down)</span>`}
+function renderDayRead(){
+  const d=S.cur,sel=S.sel&&S.sel[1]>S.sel[0],[a,b]=rg(),g=agg(a,b);
+  $('#dayread').innerHTML=`<span>${dayLine(d)}</span><span class="sp"></span>`+(sel?`<span class="m">${S.sel[1]-S.sel[0]+1} days selected</span>`:'')+`<button class="btn sm" type="button" data-fj ${g.f?'':'disabled'} title="Debug: the newest failed jobs in the scope">Failed jobs${g.f?' ('+fmt(g.f)+')':''}</button>`+(S.sel?'<button class="btn sm" type="button" data-clear>Clear range</button>':'');
+}
+function setCur(d,live){S.cur=Math.max(0,Math.min(N-1,d));placeCur();renderDayRead();if(live){const c=$('#c'+S.cur);c&&c.scrollIntoView({block:'nearest',inline:'nearest'});$('#hmlive').textContent=dlab(S.cur)+': '+(D[S.cur].n?fmt(D[S.cur].n)+' jobs, '+D[S.cur].f+' failed':'no jobs')}}
+function selectRange(a,b){S.anchor=a;S.cur=Math.max(a,b);nav({sel:[Math.min(a,b),Math.max(a,b)]},true)}
+function clearSel(){S.anchor=null;nav({sel:null},true)}
+{const hm=$('#hm');let drag=null;
+hm.addEventListener('pointerdown',e=>{const c=e.target.closest('[data-d]');if(!c||e.pointerType!=='mouse'||e.button||c.classList.contains('ml'))return;drag={a:+c.dataset.d,moved:false}});
+hm.addEventListener('pointermove',e=>{const c=e.target.closest('.c');if(!c){if(!drag)hideTip();return}const d=+c.dataset.d;
+  if(drag&&e.buttons&1&&d!==drag.a){drag.moved=true;paintSel([Math.min(drag.a,d),Math.max(drag.a,d)])}
+  if(d!==S.cur){S.cur=d;placeCur();renderDayRead()}
+  const a=D[d];showTip(`<b>${esc(dlab(d))}</b><br>${a.n?fmt(a.n)+' jobs, '+a.f+' failed<br>'+mins(a.run)+' run, '+fmt(a.ex)+' applied':'no jobs recorded'}`,e.clientX,e.clientY)});
+hm.addEventListener('pointerleave',hideTip);
+document.addEventListener('pointerup',e=>{if(!drag)return;const dr=drag;drag=null;const el=document.elementFromPoint(e.clientX,e.clientY),c=el&&el.closest&&el.closest('.c'),d=c?+c.dataset.d:dr.a;
+  if(dr.moved){selectRange(dr.a,d);return}if(!c)return;
+  if(e.shiftKey&&S.anchor!==null)return selectRange(S.anchor,d);selectRange(d,d)});
+hm.addEventListener('click',e=>{const mo=e.target.closest('.ml');if(mo){const m=+mo.dataset.mon;let a=-1,b=-1;for(let d=0;d<N;d++)if(MON[d]===m&&dt(d).getUTCFullYear()===dt(+mo.dataset.d).getUTCFullYear()){if(a<0)a=d;b=d}selectRange(a,b);return}
+  const c=e.target.closest('.c');if(c&&e.pointerType&&e.pointerType!=='mouse'){selectRange(+c.dataset.d,+c.dataset.d)}else if(c&&e.detail===0){selectRange(+c.dataset.d,+c.dataset.d)}});
+hm.addEventListener('keydown',e=>{const mv={ArrowLeft:-7,ArrowRight:7,ArrowUp:-1,ArrowDown:1,PageUp:-28,PageDown:28};
+  if(e.key in mv){e.preventDefault();const o=S.cur;setCur(o+mv[e.key],true);if(e.shiftKey){if(S.anchor===null)S.anchor=S.sel?S.sel[0]:o;selectRange(S.anchor,S.cur)}return}
+  if(e.key==='Home'){e.preventDefault();setCur(0,true)}else if(e.key==='End'){e.preventDefault();setCur(N-1,true)}
+  else if(e.key==='Enter'||e.key===' '){e.preventDefault();selectRange(S.cur,S.cur)}
+  else if(e.key==='Escape'&&S.sel){e.preventDefault();clearSel()}
+  else if(/^[1-4]$/.test(e.key)&&!e.ctrlKey&&!e.metaKey&&!e.altKey)nav({m:MEAS[+e.key-1]},true)});
+$('#dayread').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.clear!==undefined)clearSel();else if(b.dataset.fj!==undefined)openJobs()})}
+
+/* ===== figures and charts (hand-built SVG; every figure answers the scope) ===== */
+function buckets(a,b){
+  const len=b-a+1,out=[];
+  if(len===1){const x=D[a];for(let h=0;h<24;h++)out.push({lab:pad(h)+':00',n:x.hN[h],f:x.hF[h],run:0,ex:0,s:a,e:a,grain:'hour'});return out}
+  if(len<=62){for(let d=a;d<=b;d++)out.push({lab:dm(d),n:D[d].n,f:D[d].f,run:D[d].run,ex:D[d].ex,s:d,e:d,grain:'day'});return out}
+  let s=a;while(s<=b){const e=Math.min(b,s+(6-DOW[s])),g=agg(s,e);out.push({lab:dm(s),n:g.n,f:g.f,run:g.run,ex:g.ex,s,e,grain:'week'});s=e+1}return out;
+}
+function spark(vals,w=150,h=30,col='var(--ink)'){const mx=Math.max(1,...vals),n=vals.length;if(n<2)return '';const pts=vals.map((v,i)=>[(i/(n-1))*(w-2)+1,h-2-(v/mx)*(h-4)]);return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><path d="M${pts.map(p=>p[0].toFixed(1)+' '+p[1].toFixed(1)).join('L')}" fill="none" stroke="${col}" stroke-width="1.5" stroke-linejoin="round"/></svg>`}
+function renderStats(){
+  const [a,b]=rg(),g=agg(a,b),len=b-a+1,pa=a-len,pg=pa>=0?agg(pa,a-1):null,B=buckets(a,b);
+  const dl=(v,p,bad,pp)=>{if(pp&&pg){const d=v-p;if(Math.abs(d)<.05)return '<span class="sub">same as before</span>';return `<span class="${d>0?'down':'up'}">${d>0?'\u25B2':'\u25BC'} ${Math.abs(d).toFixed(1)} points</span> <span class="sub">vs the ${len===1?'day':len+' days'} before</span>`}if(!pg||!p)return '<span class="sub">no earlier window</span>';const r=(v-p)/p*100;if(Math.abs(r)<.5)return '<span class="sub">same as before</span>';const up=r>0;return `<span class="${bad?(up?'down':'up'):''}">${up?'▲':'▼'} ${Math.abs(r).toFixed(0)}%</span> <span class="sub">vs the ${len===1?'day':len+' days'} before</span>`};
+  const fr=pct(g.f,g.n),pfr=pg?pct(pg.f,pg.n):0;
+  $('#figs').innerHTML=[['Jobs',fmt(g.n),dl(g.n,pg&&pg.n),spark(B.map(x=>x.n))],['Failure rate',pc1(fr),dl(fr,pfr,true,true),spark(B.map(x=>x.n?x.f/x.n:0),150,30,'var(--s2)')],['Run time',mins(g.run),dl(g.run,pg&&pg.run),spark(B.map(x=>x.run))],['Actions applied',fmt(g.ex),dl(g.ex,pg&&pg.ex),spark(B.map(x=>x.ex))]].map(([l,v,d,s])=>`<div class="fig"><div class="lb">${l}</div><div class="big">${v}</div><div>${d}</div>${s}</div>`).join('');
+  renderTime(B,len);renderCtx(g);
+}
+function renderTime(B,len){
+  const W=640,H=190,L=34,Bt=24,T=8,mx=Math.max(1,...B.map(x=>x.n)),nice=v=>{const p=Math.pow(10,Math.floor(Math.log10(v))),f=v/p;return(f<=1?1:f<=2?2:f<=5?5:10)*p},top=nice(mx),bw=(W-L)/B.length,ph=H-Bt-T;
+  let s=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Jobs per ${B[0].grain}, failed part marked. Numbers are in the table below.">`;
+  for(let i=0;i<=4;i++){const y=T+ph-(i/4)*ph;s+=`<line class="grid" x1="${L}" x2="${W}" y1="${y}" y2="${y}"/><text x="${L-5}" y="${y+3}" text-anchor="end">${fmt(top*i/4)}</text>`}
+  B.forEach((x,i)=>{const X=L+i*bw+bw*.12,w=bw*.76,hn=(x.n-x.f)/top*ph,hf=x.f/top*ph;
+    s+=`<g class="bar" data-i="${i}"><rect x="${X}" y="${T+ph-hn-hf}" width="${w}" height="${hn}" fill="var(--s1)"/><rect x="${X}" y="${T+ph-hf}" width="${w}" height="${hf}" fill="var(--s2)"/><rect x="${L+i*bw}" y="${T}" width="${bw}" height="${ph}" fill="transparent"/></g>`});
+  const step=Math.max(1,Math.ceil(B.length/9));B.forEach((x,i)=>{if(i%step===0)s+=`<text x="${L+i*bw+bw/2}" y="${H-7}" text-anchor="middle">${esc(x.lab)}</text>`});
+  s+='</svg>';
+  $('#ch-time').innerHTML=`<h3>Jobs per ${B[0].grain}</h3><p class="cap">${B[0].grain==='week'?'Click a bar to scope to that week.':B[0].grain==='day'?'Click a bar to open that day.':'One day, by hour.'}</p>${s}<div class="key"><span><i style="background:var(--s1)"></i>completed</span><span><i style="background:var(--s2)"></i>failed (✕)</span></div><table class="sr"><caption>Jobs per ${B[0].grain}</caption><tr><th>${B[0].grain}</th><th>jobs</th><th>failed</th></tr>${B.map(x=>`<tr><td>${esc(x.lab)}</td><td>${x.n}</td><td>${x.f}</td></tr>`).join('')}</table>`;
+  const el=$('#ch-time svg');
+  el.addEventListener('pointermove',e=>{const g=e.target.closest('.bar');if(!g){hideTip();return}const x=B[+g.dataset.i];showTip(`<b>${esc(x.grain==='week'?rangeLab(x.s,x.e):x.lab)}</b><br>${fmt(x.n)} jobs, ${fmt(x.f)} failed`,e.clientX,e.clientY)});
+  el.addEventListener('pointerleave',hideTip);
+  el.addEventListener('click',e=>{const g=e.target.closest('.bar');if(!g)return;const x=B[+g.dataset.i];if(x.grain==='week')selectRange(x.s,x.e);else if(x.grain==='day')selectRange(x.s,x.s)});
+}
+function renderCtx(g){
+  const mx=Math.max(1,...CTXS.map(c=>g.c[c]));
+  $('#ch-ctx').innerHTML=`<h3>By context</h3><p class="cap">Where the jobs came from.</p>`+CTXS.map(c=>`<div class="hb" title="${esc(CTXSRC[c])}"><span class="nm">${esc(c)}</span><span class="trk"><i style="width:${(g.c[c]-g.cf[c])/mx*100}%"></i><i style="width:${g.cf[c]/mx*100}%"></i></span><span class="vl">${fmt(g.c[c])}</span></div>`).join('');
+}
+
+/* ===== the debug-only job inspector (failed jobs in the scope; minimal on purpose) ===== */
+function openJobs(sel){
+  const [a,b]=rg(),jobs=failedJobs(a,b),dlg=$('#dlg-job');let cur=sel?jobs.find(j=>j.id===sel):null;
+  const list=()=>`<div class="dh"><h2 id="dj-t">Failed jobs, ${esc(scopeLabel())}</h2><button class="btn ghost icon-only" type="button" data-close aria-label="Close">${ico('x')}</button></div><div class="db"><p class="note">Debug view. Newest ${jobs.length} of ${fmt(agg(a,b).f)} failed jobs. Mock: the real queue keeps raw jobs only for <code>queue.cleanup_after</code> (7 days), and a browser session cannot call <code>GET /api/jobs</code> today.</p>${jobs.length?`<div class="rail" style="margin-top:8px">${jobs.map(j=>`<div class="brow" style="grid-template-columns:minmax(0,1fr) auto"><button type="button" class="nmb" data-job="${j.id}"><span class="mono">${j.id.slice(0,8)}</span> <small>${esc(j.created_at.slice(5,16).replace('T',' '))} ${esc(j.context)}</small><br><small>${esc(j.cls)}</small></button><span class="mk fail" aria-hidden="true">✕</span></div>`).join('')}</div>`:'<p>No failed jobs.</p>'}</div>`;
+  const one=j=>`<div class="dh"><h2 id="dj-t">Job ${j.id.slice(0,8)}</h2><button class="btn ghost icon-only" type="button" data-close aria-label="Close">${ico('x')}</button></div><div class="db"><dl class="dl"><dt>status</dt><dd>${'✕ '}failed</dd><dt>context</dt><dd>${esc(j.context)}</dd><dt>dry run</dt><dd>${j.dry_run}</dd><dt>hash</dt><dd>${j.hash?esc(j.hash):'all torrents'}</dd><dt>created</dt><dd>${esc(j.created_at)}</dd><dt>started</dt><dd>${esc(j.started_at)}</dd><dt>completed</dt><dd>${esc(j.completed_at)}</dd><dt>error</dt><dd>${esc(j.cls)}: ${esc(j.error)}</dd></dl></div><div class="df"><button class="btn" type="button" data-back>Back to the list</button></div>`;
+  const paint=()=>{dlg.innerHTML=cur?one(cur):list();const f=$('[data-job],[data-back]',dlg)||$('[data-close]',dlg);f&&f.focus()};
+  dlg.onclick=e=>{if(e.target.closest('[data-close]'))dlg.close();else if(e.target.closest('[data-back]')){cur=null;paint()}else{const b=e.target.closest('[data-job]');if(b){cur=jobs.find(j=>j.id===b.dataset.job);paint()}}};
+  if(!dlg.open)dlg.showModal();paint();
+}
+
+/* ===== rules: the ordered rail, reorganisation, trace, shared blocks ===== */
+let RV=null,LAST=null,DRAG=null,RENDERING=false;
+const nth=n=>n+(['th','st','nd','rd'][(n%100>10&&n%100<14)?0:Math.min(n%10,4)>3?0:n%10]||'th');
+const flat=()=>RV?(()=>{const r=MODEL.rules.slice(),f=r.findIndex(x=>x.id===RV.id),[x]=r.splice(f,1);r.splice(RV.to,0,x);return r})():MODEL.rules;
+const traceOf=rules=>{const t=TORR.find(x=>x.id===S.t);return t?runTrace(MODEL,rules,t,S.c==='-'?'':S.c):null};
+const refCount=r=>{let n=0;const w=c=>GK.forEach(k=>(c[k]||[]).forEach(it=>isRef(it)?n++:isGroup(it)&&w(it)));w(r.cond);r.act.forEach(a=>isRef(a)&&n++);return n};
+const ctxGroups=rules=>{const all=[...CTXS];rules.forEach(r=>(r.context||[]).forEach(c=>!all.includes(c)&&all.push(c)));return all};
+function groupOf(rules,c){return rules.filter(r=>!ctxOf(r)||ctxOf(r).includes(c))}
+
+function renderRules(o={}){
+  const rules=flat(),rel=relations(MODEL,rules),tr=traceOf(rules),[a,b]=rg(),g=agg(a,b),mx=Math.max(1,...RULE_IDS.map(i=>g.r[i]||0));
+  const un=new Set(rel.filter(x=>x.k==='unreach').map(x=>x.r)),sc=changeSummary();
+  renderRTools();
+  const row=(r,k,grp,gi)=>{
+    const fi=rules.indexOf(r),open=S.r===r.id,m=g.r[r.id]||0,t=tr&&tr[r.id],rc=refCount(r),ctxs=ctxOf(r);
+    const fl=[];
+    if(!r.enabled)fl.push('<span class="fl">off</span>');
+    if(!grp)fl.push(ctxs?ctxs.slice(0,2).map(c=>`<span class="fl">${esc(c)}</span>`).join('')+(ctxs.length>2?`<span class="fl">+${ctxs.length-2}</span>`:''):'<span class="fl t" title="No context: runs in every context">any context</span>');
+    if(r.stop)fl.push('<span class="fl" title="stop_on_match: rules below skip a torrent this rule matched">stops</span>');
+    if(deletes(MODEL,r))fl.push('<span class="fl" title="Removes the torrent">deletes</span>');
+    if(rc)fl.push(`<span class="fl t" title="Uses ${rc} shared block${rc===1?'':'s'}">${ico('link')}${rc}</span>`);
+    if(un.has(r.id))fl.push('<span class="fl w" title="An earlier rule that stops on match already matches everything this rule would"><span aria-hidden="true">!</span> unreachable</span>');
+    const sr=ruleOf(r.id,SAVED),ed=sr&&JSON.stringify(sr)!==JSON.stringify(r),mv=sc.moved.includes(r.id);
+    if(!sr)fl.push('<span class="fl t">new</span>');else{if(mv)fl.push('<span class="fl t">moved</span>');if(ed)fl.push('<span class="fl t">edited</span>')}
+    const mk=`<span class="trw">`+(t?`<span class="mk ${t.st==='match'?'pass':t.st==='nomatch'?'fail':'skip'}" title="${esc(t.why)}">${t.st==='match'?'✓':t.st==='nomatch'?'✕':'–'}</span><span class="sr">${esc(t.why)}</span>`:'')+`</span>`;
+    const num=grp?(r.enabled?k:'–'):(fi+1);
+    return `<li class="rrow${open?' open':''}${r.enabled?'':' off'}${ctxs?'':' any-ctx'}${RV&&RV.id===r.id?' held':''}" data-id="${esc(r.id)}" data-g="${esc(grp||'')}">
+      <button class="grip" type="button" aria-label="Move ${esc(r.id)}. Position ${fi+1} of ${rules.length}. Space picks it up, arrows move it, Space drops, Escape cancels." aria-pressed="${!!(RV&&RV.id===r.id)}" data-grip><svg aria-hidden="true"><use href="#i-grip"/></svg></button>
+      <span class="n">${num}${grp?`<em>#${fi+1}</em>`:''}</span>
+      <button class="nmb" type="button" data-open aria-label="Open ${esc(r.id)}"><span class="nm">${esc(r.id)}</span><span class="ds">${esc(r.desc||'')}</span></button>
+      <span class="rflags">${fl.join('')}</span>
+      <span class="mb" title="Matches in the scope: ${fmt(m)}"><i style="width:${Math.round(m/mx*58)}px"></i><span>${fmt(m)}</span></span>${mk}</li>`};
+  let html='';
+  if(S.g==='ctx'){
+    for(const c of ctxGroups(rules)){const gr=groupOf(rules,c);if(!gr.length)continue;let k=0;
+      html+=`<li class="rgroup"><span>${esc(c)}</span><small>${esc(CTXSRC[c]||'custom context')}. A job with this context runs ${plural(gr.filter(r=>r.enabled).length,'rule')}, top to bottom.</small></li>`;
+      html+=gr.map(r=>row(r,r.enabled?++k:'–',c)).join('')}
+  }else html=rules.map(r=>row(r)).join('');
+  RENDERING=true;$('#rail').innerHTML=html;
+  renderImpact(o);renderBlocks();
+  if(o.focusId){const e=$(`.rrow[data-id="${CSS.escape(o.focusId)}"] .grip`);e&&e.focus({preventScroll:false})}
+  RENDERING=false;
+}
+function renderRTools(){
+  const tor=TORR.map(t=>`<option value="${t.id}" ${S.t===t.id?'selected':''}>${esc(t.label)}</option>`).join('');
+  const ctx=['-',...CTXS].map(c=>`<option value="${c}" ${S.c===c?'selected':''}>${c==='-'?'(no context)':esc(c)}</option>`).join('');
+  $('#rtools').innerHTML=`<div class="seg" role="group" aria-label="Rule list layout"><button type="button" data-g="file" aria-pressed="${S.g==='file'}">File order</button><button type="button" data-g="ctx" aria-pressed="${S.g==='ctx'}">By context</button></div>
+  <label>Trace <select class="in" data-trace="t" aria-label="Sample torrent to trace through the rules"><option value="">off</option>${tor}</select></label>
+  <label ${S.t?'':'hidden'}>in <select class="in" data-trace="c" aria-label="Job context for the trace">${ctx}</select></label>
+  <span class="sp"></span>
+  <button class="btn sm" type="button" data-undo ${H.u.length?'':'disabled'} aria-label="Undo">${ico('undo')}Undo</button><button class="btn sm" type="button" data-redo ${H.r.length?'':'disabled'} aria-label="Redo">${ico('redo')}Redo</button>
+  <button class="btn sm" type="button" data-newrule>New rule</button>`;
+}
+$('#rtools').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.g)nav({g:b.dataset.g},true);else if(b.dataset.undo!==undefined)undo();else if(b.dataset.redo!==undefined)redo();else if(b.dataset.newrule!==undefined)newRule()});
+$('#rtools').addEventListener('change',e=>{const s=e.target.closest('[data-trace]');if(s)nav({[s.dataset.trace]:s.value},true)});
+function newRule(){let i=1;while(ruleOf('new-rule-'+i))i++;const id='new-rule-'+i;edit('New rule '+id,m=>m.rules.push({id,desc:'',enabled:false,context:[],stop:false,cond:{all:[L('info.state','==','stalledUP')]},act:[{type:'add_tag',params:{tags:['todo']}}]}),{focusId:id});openRule(id)}
+const openRule=id=>{nav({r:id,b:null});if(innerWidth>1023)setTimeout(()=>{const e=$(`.rrow[data-id="${CSS.escape(id)}"]`);e&&e.scrollIntoView({block:'nearest'})},30)};
+
+/* --- the impact panel: what a move changes, live while dragging, kept after a drop --- */
+function impactText(imp,id){
+  const {from,to,after,sharing,crossed}=imp,x=MODEL.rules[from]||after[to];
+  const pos=to<from?`moves above <code>${esc(after[to+1].id)}</code>`:`moves below <code>${esc(after[to-1].id)}</code>`;
+  let h=`<div><b class="mono">${esc(id)}</b> from #${from+1} to #${to+1}: ${pos}. `;
+  h+=sharing.length?`It crosses ${plural(crossed.length,'rule')}; ${sharing.length===crossed.length?'all':sharing.length} share${sharing.length===1?'s':''} a context with it (${sharing.slice(0,4).map(r=>`<code>${esc(r.id)}</code>`).join(', ')}${sharing.length>4?', ...':''}), so their order relative to it flips.`:`<span class="none">No effect on any run: none of the ${plural(crossed.length,'rule')} it crosses shares a context with it.</span>`;
+  h+='</div>';
+  const li=[];
+  imp.added.forEach(r=>li.push(`<li><span class="mk ${r.k==='unreach'||r.k==='stale'?'warn':'skip'}" aria-hidden="true">${r.k==='unreach'||r.k==='stale'?'!':'+'}</span><span>${esc(r.text)}</span></li>`));
+  imp.removed.forEach(r=>li.push(`<li><span class="mk ${r.k==='unreach'||r.k==='stale'?'pass':'skip'}" aria-hidden="true">${r.k==='unreach'||r.k==='stale'?'✓':'−'}</span><span>No longer true: ${esc(r.text)}</span></li>`));
+  const t=TORR.find(q=>q.id===S.t);
+  if(t){const b=runTrace(MODEL,flatBefore(imp),t,S.c==='-'?'':S.c),a=runTrace(MODEL,after,t,S.c==='-'?'':S.c);
+    const ch=Object.keys(a).filter(k=>a[k].st!==b[k].st);
+    li.push(ch.length?`<li><span class="mk skip" aria-hidden="true">~</span><span>Trace of <b>${esc(t.id)}</b>: ${ch.map(k=>`<code>${esc(k)}</code> ${b[k].st==='match'?'no longer matches':a[k].st==='match'?'now matches':a[k].st==='skip'?'is now skipped ('+esc(a[k].why)+')':'is no longer skipped'}`).join('; ')}.</span></li>`:`<li><span class="mk skip" aria-hidden="true">=</span><span>Trace of <b>${esc(t.id)}</b>: no difference.</span></li>`)}
+  if(!li.length&&sharing.length)li.push('<li><span class="mk skip" aria-hidden="true">=</span><span>No order-sensitive relation changes (no stop on match, delete or tag dependency between them).</span></li>');
+  return h+(li.length?`<ul>${li.join('')}</ul>`:'');
+}
+function flatBefore(imp){const r=imp.after.slice(),[x]=r.splice(imp.to,1);r.splice(imp.from,0,x);return r}
+function renderImpact(o={}){
+  const el=$('#impact');let h,live=false;
+  if(RV){const rules=MODEL.rules,f=rules.findIndex(r=>r.id===RV.id);live=true;h=RV.to===f?`<div><b class="mono">${esc(RV.id)}</b> is picked up at #${f+1}. <span class="note">Up and Down move it, Space drops it, Escape puts it back.</span></div>`:impactText(moveImpact(rules,RV.id,RV.to),RV.id)}
+  else if(DRAG&&DRAG.to!==undefined&&DRAG.to!==DRAG.from){live=true;h=impactText(moveImpact(MODEL.rules,DRAG.id,DRAG.to),DRAG.id)}
+  else if(LAST&&ruleOf(LAST.id)&&LAST.after===JSON.stringify(MODEL.rules.map(r=>r.id))){h=`<div class="mono" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"><span>Moved.</span><button class="btn sm" type="button" data-undo>${ico('undo')}Undo</button></div>`+LAST.html}
+  else{
+    const r=S.r&&ruleOf(S.r);
+    if(r&&r.enabled){const rules=MODEL.rules,cs=ctxOf(r)||ctxGroups(rules),peers=rules.filter(q=>q.enabled&&share(q,r)),k=peers.indexOf(r)+1;
+      const above=peers.slice(0,k-1).filter(q=>q.stop),rel=relations(MODEL,rules).filter(x=>x.r===r.id&&x.k!=='dep');
+      h=`<div><b class="mono">${esc(r.id)}</b> runs ${nth(k)} of ${peers.length} rules that share its ${ctxOf(r)?'context'+(cs.length>1?'s':'')+' <code>'+esc(cs.join(', '))+'</code>':'(any) context'}.${above.length?` Above it ${above.length===1?'<code>'+esc(above[0].id)+'</code> stops':above.length+' rules stop'} on match.`:''}</div>${rel.length?`<ul>${rel.slice(0,4).map(x=>`<li><span class="mk ${x.k==='unreach'?'warn':'skip'}" aria-hidden="true">${x.k==='unreach'?'!':'i'}</span><span>${esc(x.text)}</span></li>`).join('')}</ul>`:''}`}
+    else h=`<div>Rules run top to bottom, once per torrent. A rule that <b>stops on match</b> hides the torrent from every rule below it, and there is no priority field: the file order is the order.</div><ul class="hint"><li>Drag a grip, or focus one and press <kbd>Space</kbd>: <kbd>Up</kbd> and <kbd>Down</kbd> move it, <kbd>Space</kbd> drops it, <kbd>Esc</kbd> cancels.</li><li><kbd>Alt</kbd>+<kbd>Up</kbd> or <kbd>Down</kbd> moves the focused rule one step. In By context view a step passes the next rule that runs in that context.</li><li>Each move is previewed here, shown as a diff of rules.yml before saving, and undone with <kbd>Ctrl</kbd>+<kbd>Z</kbd>.</li></ul>`}
+  el.className='impact'+(live?' live':'');el.innerHTML=h;
+}
+$('#impact').addEventListener('click',e=>{if(e.target.closest('[data-undo]'))undo()});
+
+/* --- moving: one function, three inputs (pointer drag, keyboard pickup, Alt+arrows) --- */
+function moveRule(id,to,how){
+  const from=MODEL.rules.findIndex(r=>r.id===id);if(from<0||to===from||to<0||to>=MODEL.rules.length)return;
+  const imp=moveImpact(MODEL.rules,id,to),after=imp.after.map(r=>r.id);
+  LAST={id,after:JSON.stringify(after),html:impactText(imp,id)};
+  edit('Move '+id,m=>{const [x]=m.rules.splice(from,1);m.rules.splice(to,0,x)},{focusId:id,label:`Moved ${id} from ${from+1} to ${to+1}`,keepLast:true});
+}
+function neighbour(id,dir,grp){ /* the file index to move to when stepping one place within the list (or within one context group) */
+  const rules=MODEL.rules,f=rules.findIndex(r=>r.id===id);let j=f+dir;
+  if(grp)while(j>=0&&j<rules.length&&!(!ctxOf(rules[j])||ctxOf(rules[j]).includes(grp)))j+=dir;
+  return j<0||j>=rules.length?f:j;
+}
+function dropTo(f,rows,y){ /* target file index from a pointer y over the rows of one list */
+  const rules=MODEL.rules;let before=null;
+  for(const r of rows){const b=r.getBoundingClientRect();if(y<b.top+b.height/2){before=r;break}}
+  if(before){const jt=rules.findIndex(r=>r.id===before.dataset.id);return {to:jt>f?jt-1:jt,row:before,pos:'above'}}
+  const last=rows[rows.length-1],jl=rules.findIndex(r=>r.id===last.dataset.id);return {to:jl>f?jl:jl+1,row:last,pos:'below'};
+}
+{const rail=$('#rail');
+rail.addEventListener('pointerdown',e=>{const gp=e.target.closest('[data-grip]');if(!gp||e.button||RV)return;const row=gp.closest('.rrow'),id=row.dataset.id,grp=row.dataset.g;
+  DRAG={id,grp,from:MODEL.rules.findIndex(r=>r.id===id),pid:e.pointerId,x:e.clientX,y:e.clientY,on:false};});
+document.addEventListener('pointermove',e=>{if(!DRAG||e.pointerId!==DRAG.pid)return;
+  if(!DRAG.on){if(Math.hypot(e.clientX-DRAG.x,e.clientY-DRAG.y)<5)return;DRAG.on=true;document.body.classList.add('dragging');
+    DRAG.ghost=document.createElement('div');DRAG.ghost.className='ghost-drag';DRAG.ghost.textContent=DRAG.id;document.body.append(DRAG.ghost);
+    $$(`#rail .rrow[data-id="${CSS.escape(DRAG.id)}"]`).forEach(r=>r.classList.add('lift'))}
+  DRAG.ghost.style.left=(e.clientX+12)+'px';DRAG.ghost.style.top=(e.clientY+8)+'px';
+  if(e.clientY<70)scrollBy(0,-14);else if(e.clientY>innerHeight-70)scrollBy(0,14);
+  const rows=$$('#rail .rrow').filter(r=>r.dataset.g===DRAG.grp),t=dropTo(DRAG.from,rows,e.clientY);
+  $$('#rail .drop-above,#rail .drop-below').forEach(r=>r.classList.remove('drop-above','drop-below'));
+  if(t.to!==DRAG.from){t.row.classList.add('drop-'+(t.pos));}
+  const ch=DRAG.to!==t.to;DRAG.to=t.to;if(ch)renderImpactOnly()});
+function endDrag(commit){if(!DRAG)return;const d=DRAG;DRAG=null;document.body.classList.remove('dragging');d.ghost&&d.ghost.remove();$$('#rail .drop-above,#rail .drop-below,#rail .lift').forEach(r=>r.classList.remove('drop-above','drop-below','lift'));
+  if(d.on&&commit&&d.to!==undefined&&d.to!==d.from)moveRule(d.id,d.to,'drag');else renderImpact()}
+document.addEventListener('pointerup',e=>{if(DRAG&&e.pointerId===DRAG.pid)endDrag(true)});
+document.addEventListener('pointercancel',()=>endDrag(false));
+document.addEventListener('keydown',e=>{if(DRAG&&e.key==='Escape'){e.preventDefault();endDrag(false)}},true);
+rail.addEventListener('click',e=>{const b=e.target.closest('[data-open]');if(b)openRule(b.closest('.rrow').dataset.id)});
+rail.addEventListener('keydown',e=>{
+  const row=e.target.closest('.rrow');if(!row)return;const id=row.dataset.id,grp=row.dataset.g,onGrip=!!e.target.closest('[data-grip]');
+  if(RV&&onGrip){
+    if(['ArrowUp','ArrowDown','Home','End'].includes(e.key)){e.preventDefault();const f=MODEL.rules.findIndex(r=>r.id===id),cur=RV.to;let to=cur;
+      if(e.key==='ArrowUp'||e.key==='ArrowDown'){const dir=e.key==='ArrowUp'?-1:1,tmp=flat();let j=cur+dir;if(grp)while(j>=0&&j<tmp.length&&!(!ctxOf(tmp[j])||ctxOf(tmp[j]).includes(grp)))j+=dir;to=j<0||j>=tmp.length?cur:j}
+      else to=e.key==='Home'?0:MODEL.rules.length-1;
+      RV.to=to;renderRules({focusId:id});say(`${id} would be #${to+1} of ${MODEL.rules.length}`)}
+    else if(e.key===' '||e.key==='Enter'){e.preventDefault();const r=RV;RV=null;if(r.to===MODEL.rules.findIndex(x=>x.id===id)){renderRules({focusId:id});say('Dropped, no change')}else moveRule(id,r.to,'key')}
+    else if(e.key==='Escape'){e.preventDefault();RV=null;renderRules({focusId:id});say('Move cancelled')}
+    return}
+  if(onGrip&&(e.key===' '||e.key==='Enter')){e.preventDefault();RV={id,to:MODEL.rules.findIndex(r=>r.id===id)};LAST=null;renderRules({focusId:id});say(`${id} picked up at ${RV.to+1} of ${MODEL.rules.length}. Up and Down move it, Space drops it, Escape cancels.`);return}
+  if(e.altKey&&(e.key==='ArrowUp'||e.key==='ArrowDown')){e.preventDefault();const to=neighbour(id,e.key==='ArrowUp'?-1:1,grp);if(to!==MODEL.rules.findIndex(r=>r.id===id))moveRule(id,to,'alt');return}
+  if(!e.altKey&&!e.ctrlKey&&(e.key==='ArrowUp'||e.key==='ArrowDown')){e.preventDefault();const rows=$$('.rrow',rail),i=rows.indexOf(row),n=rows[i+(e.key==='ArrowUp'?-1:1)];if(n){const t=$(e.target.closest('[data-grip]')?'[data-grip]':'[data-open]',n);t&&t.focus()}}
+});
+rail.addEventListener('focusout',e=>{if(RV&&!RENDERING&&!rail.contains(e.relatedTarget)){const id=RV.id;RV=null;renderRules();say('Move cancelled')}});
+}
+function renderImpactOnly(){renderImpact()}
+
+/* --- shared blocks and values (refs) --- */
+function renderBlocks(){
+  const m=MODEL,row=(kind,name)=>{const ref=kind+'.'+name,u=usedBy(m,ref),open=S.b===(kind[0]+'.'+name);
+    return `<div class="brow${open?' open':''}"><button type="button" class="nmb" data-block="${kind[0]}.${esc(name)}"><span class="tok ref" style="pointer-events:none">${ico('link')}${esc(name)}</span> <small>${kind==='conditions'?(Array.isArray(m.refs[kind][name])?'':GK.filter(k=>(m.refs[kind][name][k]||[]).length).join(' + ')):plural(m.refs[kind][name].length,'action')}</small></button><small>${u.length?'used by '+u.length:'<span class="fl w">unused</span>'}</small><span></span></div>`};
+  const vars=Object.entries(m.refs.vars).map(([k,v])=>`<div class="vrow"><span class="tok var">$ vars.${esc(k)}</span><input class="in mono" data-var="${esc(k)}" value="${esc(valTxt(v))}" aria-label="Value of vars.${esc(k)}" size="22"><small>${varUses(m,k)?'used '+varUses(m,k)+'x':'<span class="fl w">unused</span>'}</small></div>`).join('');
+  $('#blocks').innerHTML=`<div class="rgroup"><span>conditions</span><small>refs.conditions: used as <code>- $ref: conditions.name</code></small><span class="sp"></span><button class="btn sm" type="button" data-newb="conditions">New</button></div>${Object.keys(m.refs.conditions).map(n=>row('conditions',n)).join('')||'<div class="brow"><small>None.</small></div>'}
+  <div class="rgroup"><span>actions</span><small>refs.actions: a named list, spliced in place</small><span class="sp"></span><button class="btn sm" type="button" data-newb="actions">New</button></div>${Object.keys(m.refs.actions).map(n=>row('actions',n)).join('')||'<div class="brow"><small>None.</small></div>'}
+  <div class="rgroup"><span>vars</span><small>refs.vars: <code>\${vars.name}</code> keeps its type when it is the whole value</small></div>${vars}`;
+}
+$('#blocks').addEventListener('click',e=>{const b=e.target.closest('[data-block]');if(b){nav({b:b.dataset.block,r:null});return}const n=e.target.closest('[data-newb]');if(n)newBlock(n.dataset.newb)});
+$('#blocks').addEventListener('change',e=>{const i=e.target.closest('[data-var]');if(!i)return;const k=i.dataset.var,old=MODEL.refs.vars[k];let v=i.value.trim();
+  if(Array.isArray(old))v=v.split(',').map(s=>s.trim()).filter(Boolean);else if(typeof old==='number'&&v!==''&&!isNaN(Number(v)))v=Number(v);
+  edit('Edit vars.'+k,m=>{m.refs.vars[k]=v},{quiet:false})});
+async function newBlock(kind){const n=await askName(`New ${kind} block`,'',kind);if(!n)return;
+  edit('New block '+n,m=>{m.refs[kind][n]=kind==='conditions'?{all:[L('info.state','==','stalledUP')]}:[{type:'stop'}]});nav({b:kind[0]+'.'+n,r:null})}
+const blockRef=b=>(b[0]==='c'?'conditions.':'actions.')+b.slice(2);
+
+/* --- the change bar, the order review and the diff --- */
+function renderBar(){
+  const bar=$('#cbar');if(!dirty()){bar.hidden=true;return}
+  const sc=changeSummary(),iss=allIssues(MODEL),errs=iss.filter(x=>x.lvl==='e').length,un=(()=>{const was=new Set(relations(SAVED,SAVED.rules).map(x=>x.key));return relations(MODEL,MODEL.rules).filter(x=>x.k==='unreach'&&!was.has(x.key)).length})();
+  const parts=[];if(sc.moved.length)parts.push(plural(sc.moved.length,'rule')+' moved');if(sc.edited.length)parts.push(plural(sc.edited.length,'rule')+' edited');if(sc.added.length)parts.push(sc.added.length+' new');if(sc.removed.length)parts.push(sc.removed.length+' removed');if(sc.refs.length)parts.push(plural(sc.refs.length,'shared block')+' changed');
+  bar.hidden=false;bar.innerHTML=`<span class="m"><b>Unsaved:</b> ${esc(parts.join(', ')||'changes')}${errs?` · <b>${plural(errs,'error')}</b>`:''}${un?` · ${plural(un,'newly unreachable rule')}`:''}</span><button class="btn" type="button" data-undo ${H.u.length?'':'disabled'}>${ico('undo')}Undo</button><button class="btn" type="button" data-diff>Review changes</button><button class="btn primary" type="button" data-save ${errs?'disabled title="Fix the errors first"':''}>Save</button>`;
+}
+$('#cbar').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.undo!==undefined)undo();else if(b.dataset.diff!==undefined)openDiff();else if(b.dataset.save!==undefined)openDiff(true)});
+function openDiff(focusSave){
+  const dlg=$('#dlg-diff'),sc=changeSummary(),iss=allIssues(MODEL),errs=iss.filter(x=>x.lvl==='e'),rel=(()=>{const was=new Set(relations(SAVED,SAVED.rules).map(x=>x.key));return relations(MODEL,MODEL.rules).filter(x=>(x.k==='unreach'||x.k==='stale')&&(x.k==='unreach'||!was.has(x.key)))})();
+  const old=SAVED.rules.map(r=>r.id),now=MODEL.rules.map(r=>r.id);
+  const ord=`<ol class="ordl" aria-label="New rule order">${MODEL.rules.map((r,i)=>{const o=old.indexOf(r.id),mv=sc.moved.includes(r.id);return `<li class="${mv?'mv':''}"><span class="n">${i+1}</span><span aria-hidden="true">${o<0?'+':o===i?'':o>i?'↑':'↓'}</span><span>${esc(r.id)}${ctxOf(r)?'':' <small>(any context)</small>'}</span><small>${o<0?'new':o===i?'':'was #'+(o+1)}</small></li>`}).join('')}</ol>`;
+  const dd=lineDiff(fileYaml(SAVED),fileYaml(MODEL));let out=[],run=0;
+  dd.forEach((x,i)=>{if(x[0]!=='c'){out.push(x);return}const near=dd.slice(Math.max(0,i-2),i+3).some(y=>y[0]!=='c');if(near)out.push(x);else if(!out.length||out[out.length-1][0]!=='g')out.push(['g','…'])});
+  const body=`<div class="dh"><h2 id="dd-t">Review changes to rules.yml</h2><button class="btn ghost icon-only" type="button" data-close aria-label="Close">${ico('x')}</button></div><div class="db">
+  <div class="ctl"><div class="seg" role="group" aria-label="View"><button type="button" data-tab="o" aria-pressed="${sc.moved.length>0||!sc.edited.length}">Order</button><button type="button" data-tab="d" aria-pressed="${!(sc.moved.length>0||!sc.edited.length)}">File diff</button></div><span class="note">Comments travel with their rule. Mock: the real save patches text with ruamel.yaml and sends <code>PUT /api/rules/source</code> with <code>If-Match</code>.</span></div>
+  ${errs.length?`<div class="checks">${errs.map(x=>`<div class="chk"><span class="mk fail" aria-hidden="true">✕</span><span><b>${esc(x.rule)}</b>: ${esc(x.text)}</span></div>`).join('')}</div>`:''}
+  ${rel.length?`<div class="checks">${rel.map(x=>`<div class="chk w"><span class="mk warn" aria-hidden="true">!</span><span>${esc(x.text)}</span></div>`).join('')}</div>`:''}
+  <div data-p="o" style="margin-top:8px">${ord}</div><div data-p="d" style="margin-top:8px" hidden><div class="diff" tabindex="0" aria-label="Line diff of rules.yml">${out.map(x=>`<div class="${x[0]}">${esc(x[1])}</div>`).join('')||'<div class="g">No changes</div>'}</div></div></div>
+  <div class="df"><button class="btn" type="button" data-close>Keep editing</button><button class="btn" type="button" data-revert>Revert all</button><button class="btn primary" type="button" data-dosave ${errs.length?'disabled':''}>Save rules.yml</button></div>`;
+  dlg.innerHTML=body;const tabs=()=>{const o=$('[data-tab=o]',dlg).getAttribute('aria-pressed')==='true';$('[data-p=o]',dlg).hidden=!o;$('[data-p=d]',dlg).hidden=o};tabs();
+  dlg.onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.close!==undefined)dlg.close();else if(b.dataset.tab){$$('[data-tab]',dlg).forEach(x=>x.setAttribute('aria-pressed',x===b));tabs()}
+    else if(b.dataset.revert!==undefined){dlg.close();edit('Revert all',m=>{Object.keys(m).forEach(k=>delete m[k]);Object.assign(m,clone(SAVED))},{full:true})}
+    else if(b.dataset.dosave!==undefined){SAVED=clone(MODEL);persist();dlg.close();LAST=null;modelChanged({full:true,label:'Saved'});toast('Saved. Mock: nothing was sent (real: PUT /api/rules/source with If-Match).')}};
+  if(!dlg.open)dlg.showModal();(focusSave&&!errs.length?$('[data-dosave]',dlg):$('[data-close]:last-of-type',dlg)).focus();
+}
+
+/* --- a small name prompt (extract, new block, rename) --- */
+function askName(title,initial,kind,exclude){
+  return new Promise(res=>{const dlg=$('#dlg-name');dlg.style.maxWidth='420px';
+    dlg.innerHTML=`<form method="dialog"><div class="dh"><h2 id="dn-t">${esc(title)}</h2></div><div class="db"><label class="note" for="dn-i">Name (a slug: letters, digits, dashes)</label><input class="in mono" id="dn-i" style="width:100%;margin-top:4px" value="${esc(initial)}" autocomplete="off" spellcheck="false"><p class="chk w" id="dn-e" hidden></p></div><div class="df"><button class="btn" type="button" data-cancel>Cancel</button><button class="btn primary" value="ok" type="submit" id="dn-ok">Create</button></div></form>`;
+    const inp=$('#dn-i',dlg),err=$('#dn-e',dlg),ok=$('#dn-ok',dlg);let done=false;$('[data-cancel]',dlg).onclick=()=>dlg.close('cancel');
+    const bad=()=>{const v=inp.value.trim();return !/^[a-z0-9][a-z0-9-]*$/i.test(v)?'Use letters, digits and dashes.':(kind&&v!==exclude&&MODEL.refs[kind][v]!==undefined)?`${kind}.${v} already exists.`:''};
+    inp.oninput=()=>{const b=bad();err.hidden=!b||!inp.value;err.textContent=b;ok.disabled=!!b};
+    dlg.onclose=()=>{if(done)return;done=true;res(dlg.returnValue==='ok'&&!bad()?inp.value.trim():null)};
+    dlg.showModal();inp.focus();inp.select();inp.oninput();});
+}
+
+/* ===== the studio dock: sentence builder (editable), flow (read-only), YAML (read-only), dry-run overlay ===== */
+const EXP=new Set();let FP=null,LASTDOCK=null;
+function target(){
+  if(S.r){const r=ruleOf(S.r);return r?{kind:'rule',r,cond:r.cond,act:r.act,label:r.id}:null}
+  if(S.b){const ref=blockRef(S.b),body=refBody(MODEL,ref);if(body===undefined)return null;return S.b[0]==='c'?{kind:'cref',ref,cond:body,act:null,label:ref}:{kind:'aref',ref,cond:null,act:body,label:ref}}
+  return null;
+}
+function locate(tg,path){
+  const seg=path.split('/');let cur=seg[0]==='c'?tg.cond:tg.act,list=null,idx=-1;
+  for(let i=1;i<seg.length;i++){const s=seg[i];if(Array.isArray(cur)){list=cur;idx=+s;cur=cur[idx]}else{cur=cur[s];list=null;idx=-1}}
+  return {node:cur,list,idx};
+}
+const parentPath=p=>p.split('/').slice(0,-1).join('/');
+const defLeaf=()=>L('info.state','==','stalledUP');
+const defAct=t=>{const d=ACT[t];const o={type:t};if(d.p.length){o.params={};d.p.forEach(p=>{o.params[p.n]=p.k==='bool'?(p.n==='delete_files'?false:true):p.k==='enum'?p.o[0]:p.k==='list'?[]:p.k==='int'?0:''})}return o};
+const GW={all:'ALL of',any:'ANY of',none:'NONE of'},GH={all:'every one',any:'at least one',none:'not one'},GC={all:'and',any:'or',none:'or'};
+
+function renderDock(o={}){
+  const tg=target(),open=!!tg;$('#dock').hidden=!open;$('#shell').classList.toggle('dockopen',open);
+  if(!open){return}
+  if(S.r&&!ruleOf(S.r)){return}
+  const fresh=LASTDOCK!==tg.label;
+  const keep=(o.full||fresh)?null:{b:$('#dbody').scrollTop,s:$('#p-sent').scrollTop,y:$('#p-yaml').scrollTop,f:$('#p-flow').scrollTop};
+  const dtr=dockTrace(tg),iss=checkTarget(MODEL,tg.cond,tg.act,tg.kind==='rule'?null:tg.ref);
+  const rules=MODEL.rules,fi=tg.kind==='rule'?rules.indexOf(tg.r):-1;
+  const used=tg.kind==='rule'?[]:usedBy(MODEL,tg.ref);
+  $('#dhead').innerHTML=(tg.kind==='rule'?`<button class="btn ghost icon-only" type="button" data-nav="-1" aria-label="Previous rule in file order" ${fi<=0?'disabled':''}>${ico('up')}</button><button class="btn ghost icon-only" type="button" data-nav="1" aria-label="Next rule in file order" ${fi>=rules.length-1?'disabled':''}>${ico('down')}</button>`:'')+`<h2>${tg.kind==='rule'?esc(tg.r.id):`<span class="tok ref" style="font-size:13px">${ico('link')}${esc(tg.ref)}</span>`}</h2><span class="sub">${tg.kind==='rule'?`#${fi+1} of ${rules.length}`:`shared ${tg.kind==='cref'?'conditions':'actions'}, used by ${used.length}`}</span><span class="sp"></span><button class="btn ghost icon-only" type="button" data-closedock aria-label="Close the studio">${ico('x')}</button>`;
+  const tor=TORR.map(t=>`<option value="${t.id}" ${S.t===t.id?'selected':''}>${esc(t.id)}</option>`).join(''),ctx=['-',...CTXS].map(c=>`<option value="${c}" ${S.c===c?'selected':''}>${c==='-'?'(no context)':esc(c)}</option>`).join('');
+  $('#dtools').innerHTML=`<div class="seg" role="group" aria-label="View"><button type="button" data-v="s" aria-pressed="${S.v==='s'}">Sentence</button><button type="button" class="vf" data-v="f" aria-pressed="${S.v==='f'}">Flow</button><button type="button" data-v="y" aria-pressed="${S.v==='y'}">YAML</button></div><button class="btn sm" type="button" data-undo ${H.u.length?'':'disabled'} aria-label="Undo" title="Ctrl Z">${ico('undo')}</button><button class="btn sm" type="button" data-redo ${H.r.length?'':'disabled'} aria-label="Redo" title="Ctrl Shift Z">${ico('redo')}</button><span class="sp"></span>${tg.kind==='rule'?`<label class="note">Dry run <select class="in" data-trace="t" aria-label="Sample torrent for the dry-run overlay"><option value="">off</option>${tor}</select></label><select class="in" data-trace="c" aria-label="Job context" ${S.t?'':'hidden'}>${ctx}</select>`:''}`;
+  $('#dbody').dataset.v=S.v;
+  const sp=sentencePane(tg,dtr,iss,used);
+  if(o.soft&&LASTDOCK===tg.label){const tmp=document.createElement('div');tmp.innerHTML=sp;for(const c of ['.plain','.checks']){const a=$(c,tmp),b=$(c,$('#p-sent'));if(a&&b)b.replaceWith(a)}}else $('#p-sent').innerHTML=sp;
+  $('#p-flow').innerHTML=`<h2 class="sec">Flow <span class="note" style="text-transform:none;letter-spacing:0;font-weight:400">(read-only: edit in the sentence)</span></h2>${dtr&&dtr.verdictHtml?'<div class="vflow">'+dtr.verdictHtml+'</div>':''}${flowSvg(tg,dtr&&dtr.tr)}<p class="legendnote">Solid rail: all of. Dashed: any of. Dotted: none of. Gates at one level are ANDed. Click a node to find it in the sentence; click a shared block to expand it. ${dtr&&dtr.tr?'Overlay: ✓ passed, ✕ failed, – not evaluated. In a none group a check passes when it does not match.':''}</p>`;
+  $('#p-yaml').innerHTML=yamlPane(tg);
+  $('#dfoot').innerHTML=dockFoot(tg,iss,used);
+  if(keep){$('#dbody').scrollTop=keep.b;$('#p-sent').scrollTop=keep.s;$('#p-yaml').scrollTop=keep.y;$('#p-flow').scrollTop=keep.f}
+  LASTDOCK=tg.label;if(fresh){$('#dbody').scrollTop=0;$('#p-sent').scrollTop=0;$('#p-yaml').scrollTop=0;$('#p-flow').scrollTop=0}
+  rove();
+  if(FP){const f=FP;FP=null;const row=$(`#p-sent [data-p="${CSS.escape(f.path)}"]`);if(row){const c=f.ctl&&$(`[data-f="${f.ctl}"],[data-pn="${f.ctl}"]`,row);(c||row).focus({preventScroll:false})}}
+}
+function dockTrace(tg){
+  if(tg.kind!=='rule'||!S.t)return null;const t=TORR.find(x=>x.id===S.t),whole=runTrace(MODEL,MODEL.rules,t,S.c==='-'?'':S.c)[tg.r.id];
+  if(whole.st==='skip')return {tr:null,verdictHtml:`<div class="verdict skip"><span class="mk skip" aria-hidden="true">–</span> Not evaluated for <b>${esc(t.id)}</b>: ${esc(whole.why)}.</div>`};
+  const x=traceRule(MODEL,tg.r,t),n=x.acts.length;
+  const first=Object.entries(x.tr).find(([k,v])=>v.st==='fail'&&/^c\//.test(k)&&v.actual!==undefined);
+  return {tr:x.tr,verdictHtml:x.ok?`<div class="verdict pass"><span class="mk pass" aria-hidden="true">✓</span> <b>${esc(t.id)}</b> matches: ${plural(n,'action')} would run${tg.r.stop?', then later rules skip it':''}.</div>`:`<div class="verdict fail"><span class="mk fail" aria-hidden="true">✕</span> <b>${esc(t.id)}</b> does not match${first?' ('+esc(first[0].replace(/^c\//,'')+' failed; actual '+first[1].actual)+')':''}. No action runs.</div>`};
+}
+
+/* --- sentence pane --- */
+const fopts=sel=>{const g={};FIELDS.forEach(([k])=>(g[k.split('.')[0]]=g[k.split('.')[0]]||[]).push(k));return Object.entries(g).map(([n,ks])=>`<optgroup label="${n}">${ks.map(k=>`<option value="${k}" ${k===sel?'selected':''}>${esc(flabel(k))}</option>`).join('')}</optgroup>`).join('')+(FT[sel]?'':`<option value="${esc(sel)}" selected>${esc(sel||'choose a field')}</option>`)};
+function plainOf(r){
+  const cp=c=>GK.filter(k=>c[k]&&c[k].length).map(k=>{const it=c[k].map(x=>isRef(x)?'['+refName(x.$ref)+']':isGroup(x)?'('+cp(x)+')':`${flabel(x.field)} ${OPL[x.operator]||x.operator} ${valTxt(x.value)}`);return (k==='none'?'none of ':k==='any'?'any of ':'')+it.join(k==='all'?' and ':' or ')}).join(', and ')||'always';
+  const ap=r.act.map(a=>isRef(a)?'['+refName(a.$ref)+']':(ACT[a.type]?ACT[a.type].l:a.type)+(a.params&&a.params.tags?' '+a.params.tags.join('/'):a.params&&a.params.category?' '+a.params.category:''));
+  return `<b>WHEN</b> ${esc(ctxOf(r)?r.context.join(' or '):'any context')} <b>IF</b> ${esc(cp(r.cond).replace(/\$\{vars\.(\w+)\}/g,'$$$1'))} <b>THEN</b> ${esc(ap.join(', then '))}${r.stop?' <b>STOP</b>':''}`;
+}
+function sentencePane(tg,dtr,iss,used){
+  let h='';
+  if(tg.kind==='rule'){const r=tg.r;
+    h+=`<div class="rmeta"><div class="r1"><input class="in id" data-meta="id" value="${esc(r.id)}" aria-label="Rule id" spellcheck="false"><label class="sw"><input type="checkbox" data-meta="enabled" ${r.enabled?'checked':''}><i></i>enabled</label><label class="sw" title="After this rule matches a torrent, rules below skip it"><input type="checkbox" data-meta="stop" ${r.stop?'checked':''}><i></i>stop on match</label></div>
+      <input class="in ds" data-meta="desc" value="${esc(r.desc||'')}" placeholder="meta.description" aria-label="Description">
+      <div class="ctxs"><span class="note">Context</span>${(r.context||[]).map(c=>`<span class="chip">${esc(c)}<button type="button" data-rmctx="${esc(c)}" aria-label="Remove context ${esc(c)}">${ico('x')}</button></span>`).join('')||'<span class="note">any (runs in every context)</span>'}<input class="in mono" data-addctx list="ctxlist" size="12" placeholder="add context" aria-label="Add a context"><datalist id="ctxlist">${CTXS.map(c=>`<option value="${c}">`).join('')}</datalist></div></div>
+      <div class="plain" aria-label="The rule as a sentence">${plainOf(r)}</div>${dtr&&dtr.verdictHtml?dtr.verdictHtml:''}`}
+  else h+=`<div class="usedby"><b>Used by:</b> ${used.length?used.map(u=>`<button type="button" data-goto="${u.t}:${esc(u.id)}">${esc(u.id)}</button>`).join(''):'nothing yet.'}${used.length?` <span class="note">Editing this block changes ${plural(used.length,'place')}.</span>`:''}</div>`;
+  const tr=dtr&&dtr.tr;
+  h+=`<div class="sb" role="tree" aria-label="${tg.kind==='aref'?'Actions':'Conditions and actions'} of ${esc(tg.label)}. Arrow keys move, Enter edits, A adds, Delete removes, Alt+arrows reorder.">`;
+  if(tg.cond){h+=`<div class="kwl">IF</div>`;const gk=GK.filter(k=>tg.cond[k]);
+    gk.forEach(k=>{h+=gateHtml(tg,k,tg.cond[k],'c/'+k,1,true,tr)});
+    if(!gk.length)h+='<div class="note" style="padding:2px 4px">No conditions: every torrent in the context matches.</div>';
+    const miss=GK.filter(k=>!tg.cond[k]);h+=`<div class="addrow">${miss.map(k=>`<button class="addbtn" type="button" data-addgate="${k}">+ ${GW[k]} block</button>`).join('')}</div>`}
+  if(tg.act){h+=`<div class="kwl">${tg.kind==='aref'?'ACTIONS':'THEN'}</div><div role="group">`;tg.act.forEach((a,i)=>{h+=actHtml(tg,a,i,tr)});
+    h+=`<div class="addrow"><button class="addbtn" type="button" data-addact>+ action</button><button class="addbtn" type="button" data-addactref>+ shared actions</button>${tg.act.length>1?'<button class="addbtn" type="button" data-extractall>Extract all to a shared block</button>':''}</div></div>`}
+  h+='</div>';
+  if(iss.length)h+=`<div class="checks" role="list" aria-label="Checks">${iss.map(x=>`<div class="chk ${x.lvl==='w'?'w':''}" role="listitem"><span class="mk ${x.lvl==='w'?'warn':'fail'}" aria-hidden="true">${x.lvl==='w'?'!':'✕'}</span><span>${esc(x.text)}</span>${x.p?`<button class="btn sm" type="button" style="margin-left:auto" data-goto-p="${esc(x.p)}">Go to</button>`:''}</div>`).join('')}</div>`;
+  else h+=`<div class="checks"><div class="chk i"><span class="mk pass" aria-hidden="true">✓</span><span>No problems found. A <code>$ref</code> stands alone: this editor cannot put keys beside one.</span></div></div>`;
+  return h;
+}
+const mkOf=t=>t?`<span class="mk ${t.st}" aria-hidden="true">${t.st==='pass'?'✓':t.st==='fail'?'✕':'–'}</span><span class="sr">${t.st}</span>`:'';
+function valCell(l,p,tr){
+  const v=varOf(l.value),t=FT[l.field]||'str';
+  if(v)return `<span class="tok var" title="A shared value: refs.vars.${esc(v)}">$ vars.${esc(v)} <span class="u">= ${esc(valTxt(MODEL.refs.vars[v]===undefined?'undefined':MODEL.refs.vars[v]))}</span><button type="button" data-unvar aria-label="Replace the variable with its value">${ico('x')}</button></span>`;
+  const vars=Object.keys(MODEL.refs.vars),uv=vars.length?`<select class="in" data-f="usevar" style="width:34px;padding:0" aria-label="Use a shared value" title="Use a shared value (refs.vars)"><option value="">$</option>${vars.map(x=>`<option value="${esc(x)}">vars.${esc(x)}</option>`).join('')}</select>`:'';
+  if(t==='bool')return `<select data-f="value" aria-label="Value"><option value="true" ${l.value===true?'selected':''}>true</option><option value="false" ${l.value===false?'selected':''}>false</option></select>`;
+  return `<span class="vw"><input type="text" class="v" data-f="value" value="${esc(valTxt(l.value))}" aria-label="Value" placeholder="${l.operator==='in'||l.operator==='not_in'?'a, b, c':'value'}" spellcheck="false">${uv}</span>`;
+}
+function rowAttrs(path,lvl,extra=''){return `role="treeitem" tabindex="-1" aria-level="${lvl}" data-p="${path}" ${extra}`}
+function conn(k,i){return `<span class="cn">${i?GC[k]:''}</span>`}
+function leafRow(tg,it,path,k,i,lvl,tr){
+  const t=tr&&tr[path],l=it,bad=!FT[l.field]||!opOk(l.field,l.operator)||l.value===''||(Array.isArray(l.value)&&!l.value.length);
+  return `<div class="srow${bad?' bad':''}${t?' r-'+t.st:''}" ${rowAttrs(path,lvl)}>${conn(k,i)}
+    <select class="f" data-f="field" aria-label="Field">${fopts(l.field)}</select>
+    <select data-f="operator" aria-label="Operator">${(OPS[FT[l.field]||'str']).map(o=>`<option value="${o}" ${o===l.operator?'selected':''}>${esc(OPL[o]||o)}</option>`).join('')}${OPS[FT[l.field]||'str'].includes(l.operator)?'':`<option selected>${esc(l.operator)}</option>`}</select>
+    ${valCell(l,path,tr)}${mkOf(t)}${t&&t.actual!==undefined?`<span class="note mono" title="Actual value on the sample torrent">actual ${esc(t.actual)}</span>`:''}<button class="more" type="button" data-more aria-haspopup="menu" aria-label="Row actions">${ico('dots')}</button></div>`;
+}
+function refRow(tg,it,path,k,i,lvl,tr,isAct){
+  const t=tr&&tr[path],name=refName(it.$ref),body=refBody(MODEL,it.$ref),ex=EXP.has(path),u=usedBy(MODEL,it.$ref).length,bad=body===undefined;
+  return `<div class="srow${bad?' bad':''}${t?' r-'+t.st:''}" ${rowAttrs(path,lvl)} data-ref="${esc(it.$ref)}">${isAct?`<span class="cn">${i+1}.</span>`:conn(k,i)}<span class="tok ref" title="${esc(it.$ref)}">${ico('link')}<button type="button" data-xp aria-expanded="${ex}" aria-label="${ex?'Collapse':'Expand'} ${esc(name)}">${esc(name)} ${ico('caret')}</button><span class="u">${bad?'missing':isAct?plural((body||[]).length,'action'):'x'+u}</span><button type="button" data-openref aria-label="Open shared block ${esc(name)}">open</button></span>${mkOf(t)}<button class="more" type="button" data-more aria-haspopup="menu" aria-label="Row actions">${ico('dots')}</button></div>`+(ex&&body?xpHtml(it.$ref,path,body,tr,isAct,1):'');
+}
+function xpBody(body,path,tr,depth){
+  if(Array.isArray(body))return body.map((a,i)=>{const p=path+'/'+i;return isRef(a)?`<div class="xr"><span class="tok ref">${ico('link')}<button type="button" data-xp="${esc(p)}" aria-expanded="${EXP.has(p)}">${esc(refName(a.$ref))}</button></span></div>`+(EXP.has(p)&&depth<4?xpHtml(a.$ref,p,refBody(MODEL,a.$ref)||[],tr,true,depth+1):''):`<div class="xr">${mkOf(tr&&tr[p])}<span>${i+1}.</span> ${esc(actTxt(a))}</div>`}).join('');
+  let h='';for(const k of GK){if(!body[k]||!body[k].length)continue;h+=`<div class="xr"><b>${GW[k]}</b></div>`;
+    body[k].forEach((it,i)=>{const p=path+'/'+k+'/'+i,t=tr&&tr[p];
+      if(isRef(it))h+=`<div class="xr"><span class="o">${i?GC[k]:''}</span><span class="tok ref">${ico('link')}<button type="button" data-xp="${esc(p)}" aria-expanded="${EXP.has(p)}">${esc(refName(it.$ref))}</button></span>${mkOf(t)}</div>`+(EXP.has(p)&&depth<4?xpHtml(it.$ref,p,refBody(MODEL,it.$ref)||{},tr,false,depth+1):'');
+      else if(isGroup(it))h+=`<div class="xr"><span class="o">${i?GC[k]:''}</span><span>(nested)</span></div><div style="margin-left:12px">${xpBody(it,p,tr,depth)}</div>`;
+      else h+=`<div class="xr">${mkOf(t)}<span class="o">${i?GC[k]:''}</span>${esc(flabel(it.field))} <span class="o">${esc(OPL[it.operator]||it.operator)}</span> ${esc(varOf(it.value)?'$vars.'+varOf(it.value)+' = '+valTxt(MODEL.refs.vars[varOf(it.value)]):valTxt(it.value))}${t&&t.actual!==undefined?` <span class="o">actual ${esc(t.actual)}</span>`:''}</div>`})}
+  return h;
+}
+function xpHtml(ref,path,body,tr,isAct,depth){
+  const n=usedBy(MODEL,ref).length;
+  return `<div class="xp" role="group" aria-label="Contents of ${esc(ref)}"><div class="xh"><span><b>${esc(ref)}</b> is shared by ${plural(n,'place')}. A <code>$ref</code> stands alone: edit the block, or inline it to change only here.</span><button class="btn sm" type="button" data-openref-p="${esc(ref)}">Open block</button>${depth===1?`<button class="btn sm" type="button" data-inline-p="${esc(path)}">Inline here</button>`:''}</div>${xpBody(body,path+'/$',tr,depth)}</div>`;
+}
+function gateHtml(tg,k,list,path,lvl,root,tr){
+  const t=tr&&tr[path];
+  let h=`<div class="gate ${k}" role="group"><div class="srow gh${t?' r-'+t.st:''}" ${rowAttrs(path,lvl,'data-gate="1"')}><span class="g">${GW[k]}<small>${GH[k]}</small></span>${mkOf(t)}<button class="more" type="button" data-more aria-haspopup="menu" aria-label="Group actions">${ico('dots')}</button></div>`;
+  list.forEach((it,i)=>{const p=path+'/'+i;h+=condItemHtml(tg,it,p,k,i,lvl+1,tr)});
+  h+=`<div class="addrow">${list.length===0?'<span class="note">empty: ignored</span>':''}<button class="addbtn" type="button" data-addleaf="${path}">+ condition</button><button class="addbtn" type="button" data-addgrp="${path}">+ group</button><button class="addbtn" type="button" data-addrefc="${path}">+ shared block</button></div></div>`;
+  return h;
+}
+function condItemHtml(tg,it,p,k,i,lvl,tr){
+  if(isRef(it))return refRow(tg,it,p,k,i,lvl,tr,false);
+  if(isGroup(it)){const gk=GK.find(x=>x in it),t=tr&&tr[p];
+    return `<div class="gate ${gk}" role="group"><div class="srow gh${t?' r-'+t.st:''}" ${rowAttrs(p,lvl,'data-group="1"')}>${conn(k,i)}<select data-f="gate" aria-label="Group type">${GK.map(x=>`<option value="${x}" ${x===gk?'selected':''}>${GW[x]}</option>`).join('')}</select><small class="note">${GH[gk]}</small>${mkOf(t)}<button class="more" type="button" data-more aria-haspopup="menu" aria-label="Group actions">${ico('dots')}</button></div>`+it[gk].map((c,j)=>condItemHtml(tg,c,p+'/'+gk+'/'+j,gk,j,lvl+1,tr)).join('')+`<div class="addrow">${it[gk].length===0?'<span class="note">empty: ignored</span>':''}<button class="addbtn" type="button" data-addleaf="${p}/${gk}">+ condition</button><button class="addbtn" type="button" data-addgrp="${p}/${gk}">+ group</button><button class="addbtn" type="button" data-addrefc="${p}/${gk}">+ shared block</button></div></div>`}
+  return leafRow(tg,it,p,k,i,lvl,tr);
+}
+const actTxt=a=>{if(isRef(a))return '['+refName(a.$ref)+']';const d=ACT[a.type];let s=d?d.l:a.type;(d?d.p:[]).forEach(p=>{const v=(a.params||{})[p.n];if(v===undefined)return;s+=' '+(p.k==='bool'?p.t[v?0:1]:valTxt(v))});return s};
+function actHtml(tg,a,i,tr){
+  const p='a/'+i,t=tr&&tr[p];
+  if(isRef(a))return refRow(tg,a,p,'all',i,1,tr,true);
+  const d=ACT[a.type]||{l:a.type,p:[]};
+  const params=d.p.map(q=>{const v=(a.params||{})[q.n];
+    if(q.k==='bool')return `<select data-pn="${q.n}" aria-label="${q.n}">${[true,false].map((b,ix)=>`<option value="${b}" ${v===b?'selected':''}>${q.t[ix]}</option>`).join('')}${v===undefined?'<option selected value="">(default)</option>':''}</select>`;
+    if(q.k==='enum')return `<select data-pn="${q.n}" aria-label="${q.n}">${q.o.map(o=>`<option ${o===v?'selected':''}>${o}</option>`).join('')}</select>`;
+    return `<input type="${q.k==='int'?'number':'text'}" class="v" data-pn="${q.n}" value="${esc(valTxt(v??''))}" placeholder="${esc(q.ph||q.n)}" aria-label="${q.n}" spellcheck="false">`}).join('');
+  const bad=(d.p.some(q=>(q.k==='str'||q.k==='list')&&(!(a.params||{})[q.n]||((a.params||{})[q.n]||[]).length===0)));
+  return `<div class="srow${bad?' bad':''}${t?' r-'+t.st:''}" ${rowAttrs(p,1)}><span class="cn">${i+1}.</span><select data-f="type" aria-label="Action">${Object.entries(ACT).map(([k,v])=>`<option value="${k}" ${k===a.type?'selected':''}>${esc(v.l)}</option>`).join('')}</select>${params}${mkOf(t)}${t&&t.note?`<span class="note">${esc(t.note)}</span>`:''}<button class="more" type="button" data-more aria-haspopup="menu" aria-label="Row actions">${ico('dots')}</button></div>`;
+}
+
+/* --- flow (read-only SVG, layout derived from the rule: nothing positional is stored) --- */
+function flowSvg(tg,TR){
+  const W=340,cx=W/2,o=[];let y=6;const cut=(s,n)=>String(s).length>n?String(s).slice(0,n-1)+'…':String(s);
+  const cls=p=>{const t=TR&&TR[p];return t?' '+t.st:''};
+  const mark=(x,yy,t)=>t?`<circle class="mkc ${t.st}" cx="${x}" cy="${yy}" r="7"/><text class="mkt" x="${x}" y="${yy+3.5}" text-anchor="middle">${t.st==='pass'?'✓':t.st==='fail'?'✕':'–'}</text>`:'';
+  const arrow=(y1,y2)=>`<path class="edge" d="M${cx} ${y1}V${y2}"/><path class="edge" d="M${cx-4} ${y2-5}L${cx} ${y2}L${cx+4} ${y2-5}"/>`;
+  const node=(x,yy,w,h,l1,l2,p,extra='',attrs='')=>{const t=TR&&TR[p];return `<g class="node${cls(p)}${extra}" data-fp="${esc(p||'')}" ${attrs}><title>${esc(l1+' '+l2)}</title><rect class="nodeb" x="${x}" y="${yy}" width="${w}" height="${h}" rx="3"/><text x="${x+8}" y="${yy+(l2?14:h/2+4)}">${esc(cut(l1,Math.floor((w-34)/6.5)))}</text>${l2?`<text class="t2" x="${x+8}" y="${yy+27}">${esc(cut(l2,Math.floor((w-34)/5.7)))}</text>`:''}${mark(x+w-12,yy+h/2,t)}</g>`};
+  let svg='';
+  const leafNode=(it,p,x,yy,w)=>{const v=varOf(it.value);return node(x,yy,w,34,flabel(it.field),(OPL[it.operator]||it.operator)+' '+(v?'$vars.'+v:valTxt(it.value)),p)};
+  function groupBody(c,path,x,w,depth){ /* returns height; pushes svg */
+    let used=0;const ks=GK.filter(k=>c[k]&&c[k].length);
+    ks.forEach((k,ki)=>{used+=gateBox(k,c[k],path+'/'+k,x,y,w,depth);if(ki<ks.length-1)y+=8});
+    return used;
+  }
+  function gateBox(k,list,path,x,y0,w,depth){
+    const startY=y;y+=22;const t=TR&&TR[path];
+    list.forEach((it,i)=>{const p=path+'/'+i;if(i){svg+=`<text class="t2" x="${x+12}" y="${y+9}">${GC[k]}</text>`;y+=13}
+      if(isRef(it)){const ex=EXP.has(p),body=refBody(MODEL,it.$ref);
+        svg+=`<g class="node refn${cls(p)}" data-fp="${p}" data-xpf="${p}" tabindex="0" role="button" aria-expanded="${ex}" aria-label="${esc(it.$ref)}, shared block. Press Enter to ${ex?'collapse':'expand'}."><title>${esc(it.$ref)}</title><rect class="nodeb" x="${x+8}" y="${y}" width="${w-16}" height="28" rx="3"/><use href="#i-link" x="${x+14}" y="${y+7}" width="14" height="14" fill="none" stroke="currentColor" style="color:var(--ink2)"/><text x="${x+34}" y="${y+18}">${esc(cut(refName(it.$ref),Math.floor((w-70)/6.5)))}</text><text class="t2" x="${x+w-50}" y="${y+18}" text-anchor="end">${ex?'open':'shared'}</text>${mark(x+w-20,y+14,TR&&TR[p])}</g>`;y+=28;
+        if(ex&&body&&!Array.isArray(body)){y+=6;const sy=y;y+=4;const sub=groupBody(body,p+'/$',x+16,w-32,depth+1);svg+=`<rect class="gbox" style="stroke-dasharray:2 3" x="${x+12}" y="${sy-2}" width="${w-24}" height="${y-sy+4}" rx="3"/>`;y+=4}}
+      else if(isGroup(it)){const gk=GK.find(q=>q in it);gateBox(gk,it[gk],p+'/'+gk,x+8,y,w-16,depth+1)}
+      else{svg+=leafNode(it,p,x+8,y,w-16);y+=34}});
+    if(!list.length){svg+=`<text class="t2" x="${x+10}" y="${y+10}">empty: ignored</text>`;y+=14}
+    y+=6;const dash=k==='any'?'6 4':k==='none'?'1.5 3.5':'';
+    svg=`<rect class="gbox" style="${dash?'stroke-dasharray:'+dash+';':''}${t&&t.st==='pass'?'stroke:var(--ok);':t&&t.st==='fail'?'stroke:var(--bad);':''}" x="${x}" y="${startY}" width="${w}" height="${y-startY}" rx="4"/><text class="t2" style="font-weight:700" x="${x+10}" y="${startY+14}">${GW[k]} <tspan style="font-weight:400">(${GH[k]})</tspan></text>`+svg;
+    return y-startY;
+  }
+  /* trigger */
+  if(tg.kind==='rule'){const c=ctxOf(tg.r)?tg.r.context.join(' · '):'any context';svg+=`<g class="node"><rect class="pill" x="${cx-110}" y="${y}" width="220" height="26" rx="13"/><text x="${cx}" y="${y+17}" text-anchor="middle">WHEN ${esc(cut(c,28))}</text></g>`;y+=26;svg+=arrow(y,y+14);y+=14}
+  /* conditions */
+  let prevGateEnd=null;
+  if(tg.cond){const ks=GK.filter(k=>tg.cond[k]&&tg.cond[k].length);
+    if(!ks.length){svg+=`<g class="node"><rect class="nodeb" x="30" y="${y}" width="${W-60}" height="26" rx="3"/><text x="${cx}" y="${y+17}" text-anchor="middle">no conditions: always matches</text></g>`;y+=26}
+    ks.forEach((k,i)=>{if(i){svg+=arrow(y,y+12);svg+=`<text class="t2" x="${cx+8}" y="${y+9}">and</text>`;y+=12}gateBox(k,tg.cond[k],'c/'+k,6,y,W-12,0)});
+    if(tg.kind==='rule'){const m=TR&&TR.c?null:null;svg+=arrow(y,y+14);y+=14}}
+  if(tg.kind==='rule'){const okT=TR?(Object.entries(TR).filter(([k])=>/^c\/(all|any|none)$/.test(k)).every(([k,v])=>v.st==='pass')?{st:'pass'}:{st:'fail'}):null;
+    svg+=`<g class="node"><rect class="pill" style="stroke-width:2${okT?';stroke:var(--'+(okT.st==='pass'?'ok':'bad')+')':''}" x="${cx-60}" y="${y}" width="120" height="26" rx="13"/><text x="${cx}" y="${y+17}" text-anchor="middle" style="font-weight:700;letter-spacing:.08em">MATCH</text>${okT?mark(cx+48,y+13,okT):''}</g>`;y+=26;svg+=arrow(y,y+14);y+=14}
+  /* actions */
+  if(tg.act){tg.act.forEach((a,i)=>{const p='a/'+i,t=TR&&TR[p];
+    if(isRef(a)){const ex=EXP.has(p),body=refBody(MODEL,a.$ref)||[];
+      svg+=`<g class="node refn${cls(p)}" data-fp="${p}" data-xpf="${p}" tabindex="0" role="button" aria-expanded="${ex}" aria-label="${esc(a.$ref)}, shared actions. Press Enter to ${ex?'collapse':'expand'}."><title>${esc(a.$ref)}</title><rect class="nodeb" x="30" y="${y}" width="${W-60}" height="30" rx="3"/><use href="#i-link" x="38" y="${y+8}" width="14" height="14" fill="none" stroke="currentColor" style="color:var(--ink2)"/><text x="58" y="${y+19}">${i+1}. ${esc(cut(refName(a.$ref),24))}</text><text class="t2" x="${W-38}" y="${y+19}" text-anchor="end">${plural(body.length,'action')}${t&&t.note?'':''}</text>${mark(W-48,y+15,t)}</g>`;y+=30;
+      if(ex){const sy=y+4;y+=8;body.forEach((b,j)=>{const ok=t&&t.st;svg+=`<g class="node${ok==='skip'?' skip':''}"><rect class="nodeb" x="46" y="${y}" width="${W-92}" height="24" rx="3"/><text x="54" y="${y+16}">${esc(cut(actTxt(b),Math.floor((W-120)/6.5)))}</text></g>`;y+=28});svg+=`<rect class="gbox" style="stroke-dasharray:2 3" x="38" y="${sy}" width="${W-76}" height="${y-sy}" rx="3"/>`;y+=2}}
+    else{svg+=node(30,y,W-60,34,`${i+1}. ${actTxt(a)}`,t&&t.note?t.note:'',p);y+=34}
+    svg+=arrow(y,y+12);y+=12});}
+  if(tg.kind==='rule'){const rules=MODEL.rules,fi=rules.indexOf(tg.r),nx=rules.slice(fi+1).find(q=>q.enabled&&share(q,tg.r));
+    const txt=tg.r.stop?'stop: later rules skip this torrent':nx?`then #${rules.indexOf(nx)+1} ${nx.id}`:'last rule for this context';
+    svg+=`<g class="node endn"><rect class="pill" x="${cx-120}" y="${y}" width="240" height="26" rx="13"/><text x="${cx}" y="${y+17}" text-anchor="middle">${esc(cut(txt,34))}</text></g>`;y+=26}
+  else if(tg.kind==='aref'||tg.kind==='cref'){y+=0}
+  return `<svg viewBox="0 0 ${W} ${y+8}" role="img" aria-label="Flow of ${esc(tg.label)}. The sentence view holds the same content as text.">${svg}</svg>`;
+}
+function yamlPane(tg){
+  let lines;if(tg.kind==='rule')lines=ruleYaml(tg.r);else if(tg.kind==='cref')lines=ylines({[refName(tg.ref)]:condY(tg.cond)},2);else lines=ylines({[refName(tg.ref)]:tg.act},2);
+  const ed=tg.kind==='rule'&&(()=>{const s=ruleOf(tg.r.id,SAVED);return s&&JSON.stringify(s)!==JSON.stringify(tg.r)})();
+  return `<h2 class="sec">${tg.kind==='rule'?'This rule in rules.yml':'This block under refs.'+(tg.kind==='cref'?'conditions':'actions')}</h2><pre class="yamlpre" tabindex="0" aria-label="YAML, read-only">${lines.map(l=>/^\s*#/.test(l)?`<span class="cm">${esc(l)}</span>`:esc(l)).join('\n')}</pre><p class="legendnote">Read-only. The whole file stays editable as text in the Ace editor (Edit whole file). ${ed?'This rule differs from the saved file; the review dialog shows the line diff.':''}</p>`;
+}
+function dockFoot(tg,iss,used){
+  const errs=iss.filter(x=>x.lvl==='e').length,warns=iss.length-errs;
+  return `<span class="badge ${errs?'bad':warns?'warn':'ok'}">${errs?'✕ '+plural(errs,'error'):warns?'! '+plural(warns,'warning'):'✓ valid'}</span><span class="sp"></span>`+(tg.kind==='rule'?`<button class="btn sm" type="button" data-duprule>Duplicate rule</button><button class="btn sm" type="button" data-delrule>Delete rule</button>`:`<button class="btn sm" type="button" data-renameblock>Rename</button><button class="btn sm" type="button" data-delblock ${used.length?'disabled title="Used by '+used.length+' place(s)"':''}>Delete block</button>`);
+}
+function rove(){const rows=$$('#p-sent .srow[data-p]');rows.forEach((r,i)=>r.tabIndex=i===0?0:-1)}
+
+/* ===== menus ===== */
+let menuEl=null,menuBack=null;
+function closeMenu(restore){if(menuEl){menuEl.remove();menuEl=null;if(restore&&menuBack&&document.contains(menuBack))menuBack.focus()}}
+function openMenu(anchor,items){
+  closeMenu();menuBack=document.activeElement;const r=anchor.getBoundingClientRect();let idx=0;
+  const m=document.createElement('div');m.className='menu';m.setAttribute('role','menu');m.tabIndex=-1;menuEl=m;
+  const live=items.filter(i=>!i.sep);
+  const paint=()=>{m.innerHTML=items.map(it=>it.sep?'<hr>':it.gt?`<div class="gt">${esc(it.gt)}</div>`:`<button type="button" role="menuitem" data-i="${live.indexOf(it)}" aria-selected="${live.indexOf(it)===idx}" ${it.off?'disabled':''}><span>${esc(it.label)}</span>${it.hint?`<small>${esc(it.hint)}</small>`:''}</button>`).join('');const s=$('[aria-selected=true]',m);if(s)s.scrollIntoView({block:'nearest'})};
+  const pick=i=>{const it=live[i];if(!it||it.off)return;closeMenu(true);setTimeout(it.run,0)};
+  m.addEventListener('click',e=>{const b=e.target.closest('[data-i]');if(b)pick(+b.dataset.i)});
+  m.addEventListener('pointermove',e=>{const b=e.target.closest('[data-i]');if(b&&+b.dataset.i!==idx){idx=+b.dataset.i;$$('[data-i]',m).forEach(x=>x.setAttribute('aria-selected',+x.dataset.i===idx))}});
+  m.addEventListener('keydown',e=>{
+    if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closeMenu(true)}
+    else if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();idx=(idx+(e.key==='ArrowDown'?1:-1)+live.length)%live.length;paint()}
+    else if(e.key==='Home'){e.preventDefault();idx=0;paint()}else if(e.key==='End'){e.preventDefault();idx=live.length-1;paint()}
+    else if(e.key==='Enter'||e.key===' '){e.preventDefault();pick(idx)}
+    else if(e.key==='Tab'){e.preventDefault();closeMenu(true)}
+    else if(e.key.length===1){const k=e.key.toLowerCase(),n=live.findIndex((x,i)=>i>idx&&x.label.toLowerCase().startsWith(k)),n2=n<0?live.findIndex(x=>x.label.toLowerCase().startsWith(k)):n;if(n2>=0){idx=n2;paint()}}
+  });
+  paint();document.body.append(m);const w=m.offsetWidth,h=m.offsetHeight;m.style.left=Math.max(8,Math.min(r.left,innerWidth-w-8))+'px';m.style.top=(r.bottom+4+h>innerHeight?Math.max(8,r.top-h-4):r.bottom+4)+'px';m.focus();
+}
+document.addEventListener('pointerdown',e=>{if(menuEl&&!menuEl.contains(e.target))closeMenu(false)},true);
+
+/* ===== structural operations on the open rule or block (every one is one undo step) ===== */
+const sent=$('#p-sent');
+const at=(path,ctl)=>{FP={path,ctl}};
+function parseVal(l,txt){const op=l.operator,t=FT[l.field]||'str';if(op==='in'||op==='not_in')return txt.split(',').map(s=>s.trim()).filter(Boolean);if(t==='bool')return txt==='true'?true:txt==='false'?false:txt;if((t==='num'||t==='size')&&!['larger_than','smaller_than'].includes(op)&&/^-?\d+(\.\d+)?$/.test(txt.trim()))return Number(txt);return txt}
+function setLeaf(path,key,val,soft){
+  edit('Edit condition',()=>{const {node}=locate(target(),path);
+    if(key==='field'){node.field=val;const t=FT[val]||'str';if(!OPS[t].includes(node.operator))node.operator=OPS[t][0];if(t==='bool'&&typeof node.value!=='boolean')node.value=true;else if(t!=='bool'&&typeof node.value==='boolean')node.value=''}
+    else if(key==='operator'){node.operator=val;if((val==='in'||val==='not_in')&&!Array.isArray(node.value)&&!varOf(node.value))node.value=String(node.value).split(',').map(s=>s.trim()).filter(Boolean);else if(!['in','not_in'].includes(val)&&Array.isArray(node.value))node.value=node.value.join(', ')}
+    else if(key==='value')node.value=parseVal(node,val);
+    else if(key==='usevar')node.value='${vars.'+val+'}';
+    else if(key==='unvar'){const v=MODEL.refs.vars[varOf(node.value)];node.value=v===undefined?'':v}},{soft});
+}
+function opAddLeaf(listPath){const tg=target(),{node}=locate(tg,listPath),i=node.length;at(listPath+'/'+i,'field');edit('Add condition',()=>{locate(target(),listPath).node.push(defLeaf())})}
+function opAddGroup(listPath,k){const i=locate(target(),listPath).node.length;at(listPath+'/'+i);edit('Add group',()=>{locate(target(),listPath).node.push({[k]:[defLeaf()]})})}
+function opAddRef(listPath,ref){const i=locate(target(),listPath).node.length;at(listPath+'/'+i);edit('Add shared block',()=>{locate(target(),listPath).node.push({$ref:ref})})}
+function opAddGate(k){at('c/'+k+'/0','field');edit('Add '+k+' block',()=>{target().cond[k]=[defLeaf()]})}
+function opAddAct(type,ref){const i=target().act.length;at('a/'+i,type?'type':null);edit('Add action',()=>{target().act.push(ref?{$ref:ref}:defAct(type))})}
+function opRemove(path){
+  const tg=target(),seg=path.split('/');
+  if(seg.length===2){at('c');return edit('Remove group',()=>{delete target().cond[seg[1]]})}
+  const {list,idx}=locate(tg,path),pp=parentPath(path);at(list.length>1?pp+'/'+Math.min(idx,list.length-2):pp);
+  edit('Remove',()=>{locate(target(),path).list.splice(idx,1)});
+}
+function opDup(path){const {idx}=locate(target(),path),pp=parentPath(path);at(pp+'/'+(idx+1));edit('Duplicate',()=>{const {list}=locate(target(),path);list.splice(idx+1,0,clone(list[idx]))})}
+function opMove(path,dir){const tg=target(),{list,idx}=locate(tg,path);if(!list)return;const j=idx+dir;if(j<0||j>=list.length)return;at(parentPath(path)+'/'+j);edit('Reorder',()=>{const {list}=locate(target(),path);[list[idx],list[j]]=[list[j],list[idx]]})}
+function opWrap(path,k){at(path);edit('Wrap in '+k,()=>{const {list,idx}=locate(target(),path);list[idx]={[k]:[list[idx]]}})}
+function opGate(path,nk){at(path,'gate');edit('Change group type',()=>{const {node}=locate(target(),path),ok=GK.find(k=>k in node),l=node[ok];delete node[ok];node[nk]=l})}
+function opInline(path){
+  const tg=target(),{node,list,idx}=locate(tg,path),ref=node.$ref,body=refBody(MODEL,ref);if(body===undefined)return;at(path);
+  edit('Inline '+refName(ref),()=>{const {list,idx}=locate(target(),path);
+    if(Array.isArray(body))list.splice(idx,1,...clone(body));
+    else{const ks=GK.filter(k=>body[k]&&body[k].length);list[idx]=ks.length===1?{[ks[0]]:clone(body[ks[0]])}:{all:ks.map(k=>({[k]:clone(body[k])}))}}});
+  EXP.delete(path);toast(`Inlined ${ref} here. It is still shared by the other places that use it.`);
+}
+async function opExtract(path){
+  const isA=path[0]==='a',n=await askName('Extract to a shared block','',isA?'actions':'conditions');if(!n)return;at(path);
+  edit('Extract to '+n,()=>{const tg=target(),seg=path.split('/');
+    if(isA){const {list,idx}=locate(tg,path);MODEL.refs.actions[n]=[clone(list[idx])];list[idx]={$ref:'actions.'+n}}
+    else if(seg.length===2){const k=seg[1];MODEL.refs.conditions[n]={[k]:tg.cond[k]};delete tg.cond[k];(tg.cond.all=tg.cond.all||[]).push({$ref:'conditions.'+n})}
+    else{const {list,idx,node}=locate(tg,path),gk=seg[seg.length-2];MODEL.refs.conditions[n]=isGroup(node)?clone(node):{[gk==='none'?'any':gk]:[clone(node)]};list[idx]={$ref:'conditions.'+n}}});
+  toast(`Created ${isA?'actions':'conditions'}.${n} and put a $ref in its place.`,'Open',()=>nav({b:(isA?'a.':'c.')+n,r:null}));
+}
+async function opExtractAll(){const n=await askName('Extract all actions to a shared block','','actions');if(!n)return;at('a/0');edit('Extract actions to '+n,()=>{const tg=target();MODEL.refs.actions[n]=clone(tg.act);tg.act.splice(0,tg.act.length,{$ref:'actions.'+n})})}
+async function renameBlock(){const tg=target(),old=refName(tg.ref),kind=refKind(tg.ref),n=await askName('Rename '+tg.ref,old,kind,old);if(!n||n===old)return;
+  edit('Rename '+tg.ref,m=>{const body=m.refs[kind][old];delete m.refs[kind][old];m.refs[kind][n]=body;const nr=kind+'.'+n,or=kind+'.'+old;
+    const w=o=>{if(Array.isArray(o))o.forEach(w);else if(o&&typeof o==='object'){if(o.$ref===or)o.$ref=nr;else Object.values(o).forEach(w)}};w(m.rules);w(m.refs.conditions);w(m.refs.actions)});
+  nav({b:kind[0]+'.'+n,r:null},true);toast(`Renamed to ${kind}.${n}; every $ref was updated.`)}
+function delBlock(){const tg=target();if(usedBy(MODEL,tg.ref).length)return;const k=refKind(tg.ref),n=refName(tg.ref);edit('Delete '+tg.ref,m=>{delete m.refs[k][n]});nav({b:null,r:null},true);toast('Deleted '+tg.ref+'.','Undo',undo)}
+function delRule(){const id=S.r;edit('Delete rule '+id,m=>{m.rules.splice(m.rules.findIndex(r=>r.id===id),1)});nav({r:null},true);toast(`Deleted ${id}.`,'Undo',undo)}
+function dupRule(){const r=ruleOf(S.r);let id='copy-of-'+r.id,i=2;while(ruleOf(id))id='copy-of-'+r.id+'-'+i++;const nr=clone(r);nr.id=id;nr.note='';nr.enabled=false;edit('Duplicate rule',m=>{m.rules.splice(m.rules.findIndex(x=>x.id===r.id)+1,0,nr)});nav({r:id},true);toast(`Duplicated as ${id} (disabled).`)}
+
+function rowMenu(btn){
+  const row=btn.closest('[data-p]'),path=row.dataset.p,tg=target(),isRoot=row.dataset.gate==='1',isRefRow=!!row.dataset.ref,isAct=path[0]==='a';
+  const loc=isRoot?null:locate(tg,path),items=[];
+  if(isRefRow)items.push({label:'Inline here',hint:'copy its content',run:()=>opInline(path)},{label:'Open shared block',run:()=>nav({b:(row.dataset.ref[0]==='c'?'c.':'a.')+refName(row.dataset.ref),r:null})},{sep:1});
+  if(!isRoot){items.push({label:'Duplicate',hint:'Ctrl D',run:()=>opDup(path)},{label:'Move up',hint:'Alt Up',off:loc.idx<=0,run:()=>opMove(path,-1)},{label:'Move down',hint:'Alt Down',off:loc.idx>=loc.list.length-1,run:()=>opMove(path,1)});
+    if(!isAct&&!isRefRow)items.push({sep:1},...GK.map(k=>({label:'Wrap in a '+k+' group',run:()=>opWrap(path,k)})))}
+  if(!isRefRow)items.push({sep:1},{label:'Extract to a shared block',hint:'X',run:()=>opExtract(path)});
+  items.push({sep:1},{label:isRoot||isRefRow||isAct&&false?'Remove':'Delete',hint:'Delete',run:()=>opRemove(path)});
+  openMenu(btn,items);
+}
+function addMenu(btn,kind,arg){
+  if(kind==='grp')openMenu(btn,GK.map(k=>({label:GW[k]+' group',hint:GH[k],run:()=>opAddGroup(arg,k)})));
+  else if(kind==='refc'){const tg=target(),names=Object.keys(MODEL.refs.conditions).filter(n=>!(tg.kind==='cref'&&cycles(MODEL,'conditions.'+n,tg.ref)));openMenu(btn,names.length?names.map(n=>({label:n,hint:'used '+usedBy(MODEL,'conditions.'+n).length+'x',run:()=>opAddRef(arg,'conditions.'+n)})):[{label:'No shared conditions yet',off:true,run:()=>{}}])}
+  else if(kind==='act')openMenu(btn,Object.entries(ACT).map(([k,v])=>({label:v.l,hint:k,run:()=>opAddAct(k)})));
+  else if(kind==='actref'){const tg=target(),names=Object.keys(MODEL.refs.actions).filter(n=>!(tg.kind==='aref'&&cycles(MODEL,'actions.'+n,tg.ref)));openMenu(btn,names.length?names.map(n=>({label:n,hint:plural(MODEL.refs.actions[n].length,'action'),run:()=>opAddAct(null,'actions.'+n)})):[{label:'No shared actions yet',off:true,run:()=>{}}])}
+}
+
+/* ===== dock events ===== */
+$('#dhead').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.closedock!==undefined){const id=S.r;nav({r:null,b:null});if(id)setTimeout(()=>{const g=$(`.rrow[data-id="${CSS.escape(id)}"] [data-open]`);g&&g.focus()},30)}else if(b.dataset.nav){const rules=MODEL.rules,i=rules.findIndex(r=>r.id===S.r)+ +b.dataset.nav;if(rules[i])nav({r:rules[i].id},true)}});
+$('#dtools').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.v)nav({v:b.dataset.v},true);else if(b.dataset.undo!==undefined)undo();else if(b.dataset.redo!==undefined)redo()});
+$('#dtools').addEventListener('change',e=>{const s=e.target.closest('[data-trace]');if(s)nav({[s.dataset.trace]:s.value},true)});
+$('#dfoot').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.delrule!==undefined)delRule();else if(b.dataset.duprule!==undefined)dupRule();else if(b.dataset.renameblock!==undefined)renameBlock();else if(b.dataset.delblock!==undefined)delBlock()});
+$('#p-flow').addEventListener('click',e=>{const n=e.target.closest('.node[data-fp]');if(!n)return;
+  if(n.dataset.xpf){const p=n.dataset.xpf;EXP.has(p)?EXP.delete(p):EXP.add(p);renderDock();const f=$(`#p-flow [data-xpf="${CSS.escape(p)}"]`);f&&f.focus();return}
+  const p=n.dataset.fp;if(!p)return;if(getComputedStyle($('#p-sent')).display==='none')nav({v:'s'},true);const r=$(`#p-sent [data-p="${CSS.escape(p)}"]`);if(r)r.focus()});
+$('#p-flow').addEventListener('keydown',e=>{const n=e.target.closest('.refn');if(n&&(e.key==='Enter'||e.key===' ')){e.preventDefault();n.dispatchEvent(new MouseEvent('click',{bubbles:true}))}});
+sent.addEventListener('focusin',e=>{const r=e.target.closest('.srow[data-p]');if(r)$$('.srow[data-p]',sent).forEach(x=>{x.tabIndex=x===r?0:-1;x.classList.toggle('sel',x===r)})});
+sent.addEventListener('click',e=>{
+  const t=e.target,row=t.closest('[data-p]');
+  const b=t.closest('button');
+  if(t.closest('[data-rmctx]')){const c=t.closest('[data-rmctx]').dataset.rmctx;edit('Remove context',()=>{const r=ruleOf(S.r);r.context=r.context.filter(x=>x!==c)});return}
+  if(t.closest('[data-goto]')){const [k,id]=t.closest('[data-goto]').dataset.goto.split(/:(.*)/);if(k==='rule')nav({r:id});else nav({b:(id[0]==='c'?'c.':'a.')+refName(id),r:null});return}
+  if(t.closest('[data-goto-p]')){const r=$(`#p-sent [data-p="${CSS.escape(t.closest('[data-goto-p]').dataset.gotoP)}"]`);if(r)r.focus();return}
+  if(!b)return;
+  if(b.dataset.addleaf)opAddLeaf(b.dataset.addleaf);
+  else if(b.dataset.addgrp)addMenu(b,'grp',b.dataset.addgrp);
+  else if(b.dataset.addrefc)addMenu(b,'refc',b.dataset.addrefc);
+  else if(b.dataset.addgate)opAddGate(b.dataset.addgate);
+  else if(b.dataset.addact!==undefined)addMenu(b,'act');
+  else if(b.dataset.addactref!==undefined)addMenu(b,'actref');
+  else if(b.dataset.extractall!==undefined)opExtractAll();
+  else if(b.dataset.more!==undefined)rowMenu(b);
+  else if(b.dataset.unvar!==undefined)setLeaf(row.dataset.p,'unvar');
+  else if(b.dataset.xp!==undefined){const p=b.dataset.xp||row.dataset.p;EXP.has(p)?EXP.delete(p):EXP.add(p);at(row?row.dataset.p:p);renderDock({});}
+  else if(b.dataset.openref!==undefined)nav({b:(row.dataset.ref[0]==='c'?'c.':'a.')+refName(row.dataset.ref),r:null});
+  else if(b.dataset.openrefP)nav({b:(b.dataset.openrefP[0]==='c'?'c.':'a.')+refName(b.dataset.openrefP),r:null});
+  else if(b.dataset.inlineP)opInline(b.dataset.inlineP);
+});
+sent.addEventListener('change',e=>{
+  const el=e.target;
+  if(el.dataset.meta){const k=el.dataset.meta,r=ruleOf(S.r);
+    if(k==='id'){const v=el.value.trim();if(!v||(v!==r.id&&ruleOf(v))){toast(!v?'A rule needs an id.':'That id is already used: a collision would merge two rules in by_rule.');el.value=r.id;return}if(v===r.id)return;edit('Rename rule',()=>{r.id=v},{renamed:v,soft:true});toast('Renamed. A new id starts a new identity: stats kept under the old id do not carry over.')}
+    else if(k==='enabled')edit('Toggle enabled',()=>{r.enabled=el.checked});
+    else if(k==='stop')edit('Toggle stop on match',()=>{r.stop=el.checked});
+    else if(k==='desc')edit('Edit description',()=>{r.desc=el.value},{soft:true});return}
+  if(el.dataset.addctx!==undefined){const v=el.value.trim();if(v&&/^[\w.-]+$/.test(v)){edit('Add context',()=>{const r=ruleOf(S.r);if(!r.context.includes(v))r.context.push(v)})}else if(v)toast('A context is a plain word: letters, digits, dash, dot.');return}
+  const row=el.closest('[data-p]');if(!row)return;const path=row.dataset.p,f=el.dataset.f;
+  if(f==='gate')return opGate(path,el.value);
+  if(f==='type'){at(path,'type');return edit('Change action',()=>{const {list,idx}=locate(target(),path);list[idx]=defAct(el.value)})}
+  if(el.dataset.pn){const n=el.dataset.pn,{node}=locate(target(),path),q=ACT[node.type].p.find(x=>x.n===n);let v=el.value;
+    if(q.k==='bool')v=v==='true';else if(q.k==='int')v=Number(v);else if(q.k==='list')v=v.split(',').map(s=>s.trim()).filter(Boolean);
+    const soft=!(q.k==='bool'||q.k==='enum');if(!soft)at(path,n);return edit('Edit action',()=>{const {node}=locate(target(),path);node.params=node.params||{};node.params[n]=v},{soft})}
+  if(f==='field'||f==='operator'){at(path,f);return setLeaf(path,f,el.value)}
+  if(f==='usevar'){if(!el.value)return;at(path);return setLeaf(path,'usevar',el.value)}
+  if(f==='value'){const soft=el.tagName==='INPUT';if(!soft)at(path,'value');return setLeaf(path,'value',el.value,soft)}
+});
+sent.addEventListener('keydown',e=>{
+  if(e.target.dataset&&e.target.dataset.addctx!==undefined&&e.key==='Enter'){e.preventDefault();e.target.dispatchEvent(new Event('change',{bubbles:true}));return}
+  const row=e.target.closest('.srow[data-p]');if(!row)return;const onRow=e.target===row,path=row.dataset.p,isG=row.dataset.gate==='1';
+  if(e.key==='Escape'&&!onRow){e.preventDefault();row.focus();return}
+  if(e.altKey&&(e.key==='ArrowUp'||e.key==='ArrowDown')){e.preventDefault();if(!isG)opMove(path,e.key==='ArrowUp'?-1:1);return}
+  if(!onRow)return;
+  const rows=$$('.srow[data-p]',sent),i=rows.indexOf(row);
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();const n=rows[i+(e.key==='ArrowDown'?1:-1)];n&&n.focus();return}
+  if(e.key==='Home'){e.preventDefault();rows[0].focus();return}if(e.key==='End'){e.preventDefault();rows[rows.length-1].focus();return}
+  if(e.key==='Enter'||e.key===' '){e.preventDefault();if(row.dataset.ref){const b=$('[data-xp]',row);b&&b.click()}else{const c=$('select,input,button',row);c&&c.focus()}return}
+  if(row.dataset.ref&&(e.key==='ArrowRight'||e.key==='ArrowLeft')){e.preventDefault();const ex=EXP.has(path);if((e.key==='ArrowRight')!==ex){const b=$('[data-xp]',row);b&&b.click()}return}
+  if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();opRemove(path);return}
+  if(e.key==='a'||e.key==='A'){e.preventDefault();if(path[0]==='a')opAddAct('add_tag');else if(isG)opAddLeaf(path);else if(row.dataset.group){const {node}=locate(target(),path);opAddLeaf(path+'/'+GK.find(k=>k in node))}else opAddLeaf(parentPath(path));return}
+  if(e.key==='g'&&path[0]==='c'){e.preventDefault();if(isG)opAddGroup(path,'any');else if(row.dataset.group){const {node}=locate(target(),path);opAddGroup(path+'/'+GK.find(k=>k in node),'any')}else opAddGroup(parentPath(path),'any');return}
+  if((e.key==='d'||e.key==='D')&&(e.ctrlKey||e.metaKey)&&!isG){e.preventDefault();opDup(path);return}
+  if((e.key==='x'||e.key==='X')&&!row.dataset.ref){e.preventDefault();opExtract(path);return}
+  if(e.key==='m'||e.key==='M'||e.key==='ContextMenu'){e.preventDefault();const b=$('[data-more]',row);b&&rowMenu(b);return}
+  if(e.key==='Escape'){e.preventDefault();const id=S.r;nav({r:null,b:null});if(id)setTimeout(()=>{const g=$(`.rrow[data-id="${CSS.escape(id)}"] [data-open]`);g&&g.focus()},30)}
+});
+
+/* ===== palette (Ctrl K, also the jump field in the top bar) ===== */
+const pal=$('#pal'),pq=$('#pq'),pl=$('#pl');let PI=[],PS=0;
+const MONRE=ML.map(m=>m.slice(0,3).toLowerCase());
+function parseDateQ(q){
+  q=q.trim().toLowerCase();if(!q)return null;let m;
+  if(q==='today')return [TODAY,TODAY,'Today'];if(q==='yesterday')return [TODAY-1,TODAY-1,'Yesterday'];if(q==='year'||q==='all')return [0,TODAY,'The whole year'];
+  if(m=/^last\s+(\d+)\s*d(ays?)?$/.exec(q)){const n=Math.min(N,+m[1]);return [TODAY-n+1,TODAY,'Last '+n+' days']}
+  if(m=/^(\d{1,2})\s+([a-z]{3,})$/.exec(q)){const mo=MONRE.indexOf(m[2].slice(0,3));if(mo>=0)for(let d=N-1;d>=0;d--)if(MON[d]===mo&&dt(d).getUTCDate()===+m[1])return [d,d,dlab(d)]}
+  if(m=/^([a-z]{3,})(\s+\d{4})?$/.exec(q)){const mo=MONRE.indexOf(m[1].slice(0,3));if(mo>=0&&ML[mo].toLowerCase().startsWith(m[1])){let a=-1,b=-1;const yr=m[2]?+m[2]:(mo===11?2026:2026);for(let d=0;d<N;d++)if(MON[d]===mo&&dt(d).getUTCFullYear()===yr){if(a<0)a=d;b=d}if(a>=0)return [a,b,ML[mo]+' '+yr]}}
+  return null;
+}
+function palItems(q){
+  const items=[],ql=q.trim().toLowerCase(),d=parseDateQ(q);
+  if(d)items.push({g:'Scope',label:'Scope to '+d[2],m:rangeLab(d[0],d[1]),run:()=>{selectRange(d[0],d[1]);setTimeout(()=>$('#scope').scrollIntoView(),0)}});
+  MEAS.forEach((m,i)=>items.push({g:'Measure',label:'Heatmap measure: '+MK[m].lab,kw:'measure heatmap '+m,m:'key '+(i+1),run:()=>nav({m},true)}));
+  MODEL.rules.forEach((r,i)=>items.push({g:'Rule',label:r.id,kw:r.desc,m:'#'+(i+1)+(ctxOf(r)?' '+r.context.join(','):''),run:()=>openRule(r.id)}));
+  for(const n in MODEL.refs.conditions)items.push({g:'Shared',label:'conditions.'+n,kw:'ref block shared',m:'used '+usedBy(MODEL,'conditions.'+n).length+'x',run:()=>nav({b:'c.'+n,r:null})});
+  for(const n in MODEL.refs.actions)items.push({g:'Shared',label:'actions.'+n,kw:'ref block shared',m:'used '+usedBy(MODEL,'actions.'+n).length+'x',run:()=>nav({b:'a.'+n,r:null})});
+  const cmd=(label,run,kw='',m='')=>items.push({g:'Command',label,run,kw,m});
+  cmd(S.g==='ctx'?'Rules: show in file order':'Rules: group by context',()=>nav({g:S.g==='ctx'?'file':'ctx'},true),'order layout');
+  if(S.r){const rules=MODEL.rules,f=rules.findIndex(r=>r.id===S.r),id=S.r;
+    cmd(`Move ${id} to the top`,()=>moveRule(id,0),'reorder',f===0?'already':'');cmd(`Move ${id} to the bottom`,()=>moveRule(id,rules.length-1),'reorder');
+    cmd(`Move ${id} up one`,()=>f>0&&moveRule(id,f-1),'reorder','Alt Up');cmd(`Move ${id} down one`,()=>f<rules.length-1&&moveRule(id,f+1),'reorder','Alt Down');
+    rules.forEach((r,i)=>{if(r.id!==id)items.push({g:'Command',label:`Move ${id} above ${r.id}`,kw:'reorder',m:'',run:()=>moveRule(id,i>f?i-1:i)})})}
+  cmd('New rule',newRule);cmd('Undo',undo,'','Ctrl Z');cmd('Redo',redo,'','Ctrl Shift Z');cmd('Review changes and save',()=>dirty()?openDiff():toast('Nothing to save.'),'diff save','Ctrl S');
+  cmd('Failed jobs in the scope (debug)',()=>openJobs());cmd('Clear the range',()=>S.sel&&clearSel());cmd('Toggle light and dark',toggleTheme);
+  cmd('Trace off',()=>nav({t:''},true),'dry run');TORR.forEach(t=>cmd('Trace: '+t.id,()=>nav({t:t.id},true),'dry run '+t.label));
+  const toks=ql.split(/\s+/).filter(Boolean);
+  return items.filter(it=>it.g==='Scope'||toks.every(t=>(it.label+' '+(it.kw||'')+' '+it.g).toLowerCase().includes(t))).slice(0,40);
+}
+function palRender(){pl.innerHTML=PI.length?PI.map((it,i)=>`<li role="option" id="po${i}" aria-selected="${i===PS}" data-i="${i}"><span class="${it.g==='Rule'||it.g==='Shared'?'nm':''}">${esc(it.label)}</span><span class="m">${esc(it.m||it.g)}</span></li>`).join(''):'<li class="gt">Nothing matches</li>';pq.setAttribute('aria-activedescendant',PI.length?'po'+PS:'');const s=$('[aria-selected=true]',pl);if(s)s.scrollIntoView({block:'nearest'})}
+function openPal(){PS=0;pq.value='';PI=palItems('');palRender();if(!pal.open)pal.showModal();pq.focus()}
+pq.addEventListener('input',()=>{PS=0;PI=palItems(pq.value);palRender()});
+pq.addEventListener('keydown',e=>{if(e.key==='ArrowDown'){e.preventDefault();PS=Math.min(PI.length-1,PS+1);palRender()}else if(e.key==='ArrowUp'){e.preventDefault();PS=Math.max(0,PS-1);palRender()}else if(e.key==='Enter'){e.preventDefault();const it=PI[PS];if(it){pal.close();setTimeout(it.run,0)}}});
+pl.addEventListener('click',e=>{const li=e.target.closest('[data-i]');if(li){const it=PI[+li.dataset.i];pal.close();setTimeout(it.run,0)}});
+pal.addEventListener('click',e=>{if(e.target===pal)pal.close()});
+$('#jump').addEventListener('click',openPal);
+function toggleTheme(){const r=document.documentElement,cur=r.dataset.theme||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'),n=cur==='dark'?'light':'dark';r.dataset.theme=n;store.set('qr7-theme',n)}
+$('#theme').addEventListener('click',toggleTheme);
+$$('dialog').forEach(d=>d.addEventListener('click',e=>{if(e.target===d&&d.id!=='pal')d.close()}));
+
+/* ===== global keys ===== */
+document.addEventListener('keydown',e=>{
+  const mod=e.ctrlKey||e.metaKey,tag=(e.target.tagName||'').toLowerCase(),typing=(tag==='input'&&!['checkbox','button'].includes(e.target.type))||tag==='textarea';
+  if(mod&&e.key.toLowerCase()==='k'){e.preventDefault();pal.open?pal.close():openPal();return}
+  if(document.querySelector('dialog[open]'))return;
+  if(mod&&e.key.toLowerCase()==='z'&&!typing){e.preventDefault();e.shiftKey?redo():undo();return}
+  if(mod&&e.key.toLowerCase()==='y'&&!typing){e.preventDefault();redo();return}
+  if(mod&&e.key.toLowerCase()==='s'){e.preventDefault();if(dirty())openDiff(true);return}
+  if(e.key==='/'&&!typing&&tag!=='select'&&!mod){e.preventDefault();openPal()}
+});
+window.addEventListener('hashchange',apply);
+if(!location.hash)history.replaceState(null,'',location.pathname+location.search+'#/');
+$('#shell').addEventListener('click',()=>{});
+apply();
+requestAnimationFrame(()=>{const w=$('#hmwrap');w.scrollLeft=w.scrollWidth});
+</script>
+</body>
+</html>

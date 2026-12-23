@@ -1,0 +1,1484 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>qbt-rules Sequence Lanes (proposal 0008)</title>
+<script>(function(){try{var t=localStorage.getItem('qr8-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}})()</script>
+<style>
+/* Palette: "vellum and graphite" from proposal 0006, unchanged. Flat paper surfaces, 1px rules, one ink-blue
+   accent kept for selection, focus and the data ramp; green and vermilion only mean pass and fail and
+   always carry a glyph. */
+:root{
+  --bg:#eceee8; --paper:#fbfbf7; --paper2:#f2f3ed; --line:#cfd3c9; --line2:#8a9386;
+  --ink:#1b2320; --ink2:#434e48; --ink3:#5b665f;
+  --accent:#1f4e8c; --accent-soft:#dde7f4; --on-accent:#fff;
+  --ok:#17663f; --ok-soft:#dcefe2; --bad:#ad2f1a; --bad-soft:#f6e1db; --warn:#80530a; --warn-soft:#f4e9cf;
+  --h0:#e3e6dd; --h1:#c8d8ee; --h2:#92b2dd; --h3:#4d7fc0; --h4:#1f4e8c;
+  --f1:#f2d3ca; --f2:#e3a294; --f3:#c9604d; --f4:#97271a;
+  --s1:#1f4e8c; --s2:#ad2f1a; --s3:#8b9488;
+  --sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --mono:ui-monospace,"SF Mono","Cascadia Mono",Menlo,Consolas,"Liberation Mono",monospace;
+  --r:3px; --shadow:0 6px 24px rgba(20,28,24,.18);
+  color-scheme:light;
+}
+:root[data-theme=dark]{
+  --bg:#131615; --paper:#1a1e1d; --paper2:#212625; --line:#323a37; --line2:#6a756d;
+  --ink:#e8ebe6; --ink2:#bec6bf; --ink3:#97a199;
+  --accent:#8ab1ee; --accent-soft:#1d2d46; --on-accent:#0c1a2e;
+  --ok:#6fc79a; --ok-soft:#16301f; --bad:#f19080; --bad-soft:#3a201b; --warn:#dbb061; --warn-soft:#34290f;
+  --h0:#232927; --h1:#1f3350; --h2:#2c5892; --h3:#5b8fd0; --h4:#a9c9f3;
+  --f1:#3a2220; --f2:#6a2f27; --f3:#b04c3a; --f4:#f2927e;
+  --s1:#8ab1ee; --s2:#f19080; --s3:#6c776f;
+  --shadow:0 6px 24px rgba(0,0,0,.5);
+  color-scheme:dark;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme=light]):not([data-theme=dark]){
+    --bg:#131615; --paper:#1a1e1d; --paper2:#212625; --line:#323a37; --line2:#6a756d;
+    --ink:#e8ebe6; --ink2:#bec6bf; --ink3:#97a199;
+    --accent:#8ab1ee; --accent-soft:#1d2d46; --on-accent:#0c1a2e;
+    --ok:#6fc79a; --ok-soft:#16301f; --bad:#f19080; --bad-soft:#3a201b; --warn:#dbb061; --warn-soft:#34290f;
+    --h0:#232927; --h1:#1f3350; --h2:#2c5892; --h3:#5b8fd0; --h4:#a9c9f3;
+    --f1:#3a2220; --f2:#6a2f27; --f3:#b04c3a; --f4:#f2927e;
+    --s1:#8ab1ee; --s2:#f19080; --s3:#6c776f;
+    --shadow:0 6px 24px rgba(0,0,0,.5);
+    color-scheme:dark;
+  }
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;scroll-padding-top:60px}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 var(--sans)}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+a{color:inherit}
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.mono{font-family:var(--mono)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.skiplink{position:absolute;left:8px;top:-60px;background:var(--ink);color:var(--paper);padding:6px 10px;border-radius:var(--r);z-index:100}
+.skiplink:focus{top:8px}
+kbd{font:11px var(--mono);border:1px solid var(--line2);border-bottom-width:2px;border-radius:3px;padding:0 5px;background:var(--paper);color:var(--ink2)}
+.btn,.tab{border:1px solid var(--line2);background:var(--paper);border-radius:var(--r);padding:5px 11px;min-height:32px;display:inline-flex;align-items:center;gap:6px;color:var(--ink);text-decoration:none}
+.btn:hover{border-color:var(--ink3);background:var(--paper2)}
+.btn.primary{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.btn.primary:hover{background:var(--ink2)}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
+.btn.ghost{border-color:transparent;background:transparent}
+.btn.ghost:hover{border-color:var(--line2)}
+.btn.sm{min-height:26px;padding:2px 8px;font-size:13px}
+.up{color:var(--ok)}.down{color:var(--bad)}
+
+/* top bar: brand, the jump field (Ctrl-K is the main navigation), change pill, theme */
+.top{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:12px;min-height:48px;padding:6px 16px;background:var(--paper);border-bottom:1px solid var(--line)}
+.brand{font-weight:650;letter-spacing:.01em;white-space:nowrap;text-decoration:none}
+.brand small{font-weight:400;color:var(--ink3);font:12px var(--mono);margin-left:6px}
+.jump{flex:1;max-width:520px;margin:0 auto 0 8px;display:flex;align-items:center;gap:8px;padding:6px 10px;border:1px solid var(--line2);border-radius:var(--r);background:var(--paper2);color:var(--ink2);text-align:left;min-height:34px}
+.jump:hover{border-color:var(--ink3)}
+.jump .ph{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pill{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--warn);color:var(--warn);background:var(--warn-soft);border-radius:999px;padding:2px 11px;min-height:28px;white-space:nowrap;text-decoration:none;font-size:13px}
+.pill:hover{filter:brightness(.97)}
+.icon-only{width:34px;padding:0;justify-content:center}
+
+.page{max-width:1560px;margin:0 auto;padding:14px 16px 90px;transition:margin .15s}
+@media (min-width:1100px){body.sheeted .page{margin-right:min(580px,44vw);margin-left:auto;max-width:none}}
+h2.sec{font-size:12px;text-transform:uppercase;letter-spacing:.09em;color:var(--ink3);margin:0;font-weight:650}
+.card{border:1px solid var(--line);background:var(--paper);border-radius:var(--r)}
+
+/* hero: lede, heatmap, facts */
+.lede{font-size:17px;line-height:1.5;margin:4px 0 12px;max-width:980px}
+.lede b{font-weight:650}
+.lede a{text-decoration-color:var(--line2)}
+.hero{padding:12px 14px 10px;margin-bottom:12px}
+.hhead{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-bottom:8px}
+.seg{max-width:100%;overflow-x:auto;display:inline-flex;border:1px solid var(--line2);border-radius:var(--r);overflow:hidden;background:var(--paper)}
+.seg button{border:0;border-right:1px solid var(--line2);background:transparent;padding:4px 11px;min-height:30px;white-space:nowrap}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed=true],.seg button[aria-checked=true]{background:var(--ink);color:var(--paper)}
+.seg button:not([aria-pressed=true]):not([aria-checked=true]):hover{background:var(--paper2)}
+.seg button:focus-visible{outline-offset:-2px}
+.sp{flex:1}
+.hmwrap{overflow-x:auto;padding-bottom:4px}
+#hm{width:100%;min-width:800px;outline:0;border-radius:var(--r)}
+#hm:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#hm svg{display:block;width:100%;height:auto}
+#hm .c{stroke:var(--paper);stroke-width:1;cursor:pointer}
+#hm .l0{fill:var(--h0)}#hm .l1{fill:var(--h1)}#hm .l2{fill:var(--h2)}#hm .l3{fill:var(--h3)}#hm .l4{fill:var(--h4)}
+#hm .fz1{fill:var(--f1)}#hm .fz2{fill:var(--f2)}#hm .fz3{fill:var(--f3)}#hm .fz4{fill:var(--f4)}
+#hm .nd{fill:url(#hatch)}
+#hm .fz0{fill:var(--h0)}
+.err{color:var(--bad)}
+.sh-body h3.sec{margin:12px 0 6px}
+#hm .ft{fill:var(--f4);pointer-events:none}
+#hm svg.has .c:not(.in){opacity:.38}
+#hm svg.has .ft:not(.in){opacity:.38}
+#hm .c.in{stroke:var(--ink);stroke-width:1.5}
+#hm .cur{fill:none;stroke:var(--accent);stroke-width:2;rx:4;pointer-events:none}
+#hm:not(:focus-visible) .cur.kb{stroke-dasharray:0}
+#hm text{font:10.5px var(--sans);fill:var(--ink3)}
+#hm .ml{cursor:pointer}#hm .ml:hover{fill:var(--ink)}
+.readout{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin-top:8px;font-size:13px;color:var(--ink2);min-height:30px}
+.readout b{color:var(--ink)}
+.leg{display:inline-flex;align-items:center;gap:4px;color:var(--ink3);font-size:12px}
+.leg i{width:11px;height:11px;border-radius:2px;display:inline-block;border:1px solid var(--line)}
+.leg i.hat{background:repeating-linear-gradient(45deg,var(--paper2) 0 2px,var(--line2) 2px 3px)}
+.facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:1px solid var(--line);margin-top:10px}
+.fact{padding:9px 12px 2px 0}
+.fact .lb{font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--ink3);font-weight:600}
+.fact .big{font:600 22px/1.2 var(--sans);font-variant-numeric:tabular-nums}
+.fact .sub{color:var(--ink3);font-size:12.5px}
+
+/* board */
+.bhead{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:16px 0 8px}
+.bhead h2{margin-right:4px}
+.scope{color:var(--ink2);font-size:13px}
+.tabs2{display:flex;gap:6px;overflow-x:auto;padding:2px 0 8px;scrollbar-width:thin}
+.lt{border:1px solid var(--line2);background:var(--paper);border-radius:999px;padding:2px 11px;min-height:30px;font:12.5px var(--mono);white-space:nowrap;display:inline-flex;gap:6px;align-items:center}
+.lt[aria-current=true]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.lt small{font:11px var(--mono);opacity:.8}
+.board{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(318px,1fr);gap:12px;overflow-x:auto;padding:2px 2px 12px;align-items:start}
+.lane{border:1px solid var(--line);background:var(--paper);border-radius:var(--r);min-width:0}
+.lane.focus{border-color:var(--ink)}
+.lane>header{padding:9px 10px 8px;border-bottom:1px solid var(--line);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;align-items:center}
+.lane h3{margin:0;font:600 14px var(--mono);overflow-wrap:anywhere}
+.lane .kind{font-size:12px;color:var(--ink3)}
+.lane .lm{grid-column:1/-1;font-size:12.5px;color:var(--ink2)}
+.lane .none{padding:14px;color:var(--ink3);font-size:13px}
+ol.track{list-style:none;margin:0;padding:8px 8px 8px 0;position:relative}
+.step{display:grid;grid-template-columns:34px minmax(0,1fr);position:relative;margin:0 0 6px}
+.step::before{content:"";position:absolute;left:16px;top:0;bottom:-6px;border-left:2px solid var(--line2)}
+.step:first-child::before{top:18px}
+.step:last-child::before{bottom:calc(100% - 18px)}
+.node{position:relative;z-index:1;margin:8px 0 0 6px;width:22px;height:22px;border-radius:50%;border:2px solid var(--ink);background:var(--paper);font:600 11px/18px var(--mono);text-align:center;color:var(--ink)}
+.step.off .node{border-style:dashed;border-color:var(--line2);color:var(--ink3);background:var(--paper)}
+.step.dead .node{border-color:var(--warn);color:var(--warn)}
+.step.sel .node{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.rc{display:grid;grid-template-columns:22px minmax(0,1fr);border:1px solid var(--line);border-radius:var(--r);background:var(--paper);min-width:0;cursor:pointer;position:relative}
+.rc:hover{border-color:var(--ink3)}
+.step.sel .rc{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
+.step.twin .rc{background:var(--accent-soft)}
+.step.off .rc{opacity:.7;background:var(--paper2)}
+.step.off .rid{text-decoration:line-through}
+.step.dead .rc{background:repeating-linear-gradient(135deg,var(--paper) 0 7px,var(--paper2) 7px 9px);border-color:var(--warn)}
+.step.moved .rc{animation:mv 1.6s ease-out 1}
+@keyframes mv{0%,60%{outline:2px solid var(--accent);outline-offset:1px}100%{outline:2px solid transparent}}
+.step.fut .rc{opacity:.45}
+.step.cur{scroll-margin:70px 0 300px}
+.step.cur .rc{border-color:var(--ink);box-shadow:0 0 0 2px var(--ink)}
+.grip{display:flex;flex-direction:column;align-items:center;justify-content:space-between;border-right:1px solid var(--line);background:var(--paper2);border-radius:var(--r) 0 0 var(--r);padding:1px 0}
+.grip button{border:0;background:transparent;width:22px;height:22px;padding:0;font-size:10px;line-height:1;color:var(--ink3)}
+.grip button:hover:not([disabled]){color:var(--ink);background:var(--line)}
+.grip button[disabled]{opacity:.25;cursor:default}
+.grip .gh{touch-action:none;cursor:grab;color:var(--ink3);font:700 13px/1 var(--mono);letter-spacing:-2px;user-select:none;width:22px;height:26px;text-align:center;padding-top:6px}
+.grip .gh:hover{color:var(--ink)}
+.cb{padding:6px 9px 7px;min-width:0}
+.ct{display:flex;flex-wrap:wrap;gap:2px 8px;align-items:baseline}
+.rid{font:600 13px var(--mono);text-decoration:none;overflow-wrap:anywhere}
+.rid:hover{text-decoration:underline}
+.fno{font:11px var(--mono);color:var(--ink3)}
+.bdg{display:inline-flex;align-items:center;gap:3px;font-size:11.5px;max-width:100%;white-space:normal;border-radius:999px;padding:0 7px;border:1px solid var(--line2);color:var(--ink2);background:var(--paper)}
+.bdg.warn{color:var(--warn);border-color:var(--warn);background:var(--warn-soft)}
+.bdg.bad{color:var(--bad);border-color:var(--bad);background:var(--bad-soft)}
+.bdg.ok{color:var(--ok);border-color:var(--ok);background:var(--ok-soft)}
+.also{display:flex;flex-wrap:wrap;gap:3px;margin-top:3px;align-items:center;font-size:11.5px;color:var(--ink3)}
+.also a{font:11px var(--mono);border:1px solid var(--line2);border-radius:999px;padding:0 7px;text-decoration:none;color:var(--ink2);background:var(--paper)}
+.also a:hover{border-color:var(--ink)}
+.sent{margin:4px 0 2px;line-height:1.95;overflow-wrap:anywhere;font-size:13px}
+.compact .sent{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.vol{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;margin-top:3px}
+.vol .bar{height:7px;background:var(--h0);border-radius:2px;overflow:hidden}
+.vol .bar i{display:block;height:100%;background:var(--h3);min-width:0}
+.vol b{font:600 12px var(--mono);font-variant-numeric:tabular-nums}
+.vol small{font-size:11px;color:var(--ink3)}
+.step.dead .vol .bar i{background:var(--warn)}
+.verd{margin-top:5px;font-size:12.5px;display:flex;gap:6px;align-items:flex-start}
+.mk{display:inline-block;font:700 11px var(--mono);width:16px;height:16px;line-height:16px;text-align:center;border-radius:50%;flex:none}
+.mk.pass{background:var(--ok);color:var(--paper)}
+.mk.fail{background:var(--bad);color:var(--paper)}
+.mk.skip{border:1px dashed var(--ink3);color:var(--ink3)}
+.dropline{height:0;border-top:3px solid var(--accent);margin:-4px 0 2px 34px;border-radius:2px;position:relative}
+.dropline.bad{border-top-color:var(--bad)}
+.lane.dropbad{outline:2px dashed var(--bad)}
+body.dragging{cursor:grabbing;user-select:none}
+.dragghost{position:fixed;z-index:200;pointer-events:none;opacity:.92;box-shadow:var(--shadow);width:300px;background:var(--paper);border:1px solid var(--accent);border-radius:var(--r);padding:6px 9px;font:600 13px var(--mono)}
+
+/* chips: the tag sentence */
+.ch{display:inline-block;font-size:12.5px;line-height:1.3;padding:1px 8px;border-radius:99px;vertical-align:baseline;margin:1px 1px;border:1px solid transparent;max-width:100%;overflow-wrap:anywhere}
+.ch.f{background:var(--paper2);border-color:var(--line)}
+.ch.o{font-style:italic;padding:1px 2px;color:var(--ink3)}
+.ch.v{font-family:var(--mono);font-size:12px;border-color:var(--line2);background:var(--paper)}
+.ch.v.var{border-style:dashed}
+.ch.a{background:var(--ink);color:var(--paper)}
+.ch.a.dang{background:var(--bad);color:var(--paper)}
+.ch.r{border:1px dashed var(--line2);font-family:var(--mono);font-size:12px;background:var(--paper);text-decoration:none;color:var(--ink)}
+.ch.r::before{content:"$ ";color:var(--ink3)}
+a.ch.r:hover{border-color:var(--ink);border-style:solid}
+.kw{font:700 10.5px var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--ink3);margin:0 2px}
+.par{font:700 14px var(--mono);color:var(--ink3);margin:0 1px}
+
+/* file order view */
+.fileview{padding:0;overflow-x:auto}
+.frow{display:grid;grid-template-columns:34px minmax(150px,1fr) repeat(7,38px) 92px;align-items:center;gap:0;border-bottom:1px solid var(--line);min-height:40px;min-width:660px}
+.frow.head{background:var(--paper2);font:11px var(--mono);color:var(--ink3);min-height:34px;z-index:2}
+.frow .n{font:11px var(--mono);color:var(--ink3);text-align:right;padding-right:8px}
+.frow .rn{padding:2px 8px 2px 0;min-width:0}
+.frow .rn a{font:600 12.5px var(--mono);text-decoration:none;overflow-wrap:anywhere}
+.frow .rn a:hover{text-decoration:underline}
+.frow .d{text-align:center;font:11px var(--mono);color:var(--ink3)}
+.frow .d b{display:inline-block;min-width:22px;height:22px;line-height:20px;border-radius:50%;border:2px solid var(--ink);color:var(--ink);font-weight:600;background:var(--paper)}
+.frow .d b.off{border-style:dashed;border-color:var(--line2);color:var(--ink3)}
+.frow .d b.dead{border-color:var(--warn);color:var(--warn)}
+.frow.sel{background:var(--accent-soft)}
+.frow.moved{animation:mv 1.6s ease-out 1}
+.frow .fl{display:flex;gap:3px;justify-content:flex-end;padding-right:6px}
+.frow .gh{cursor:grab;touch-action:none;font:700 13px var(--mono);color:var(--ink3);letter-spacing:-2px;padding:0 4px}
+.frow.hd .d{writing-mode:vertical-rl;transform:rotate(180deg);height:80px}
+.fnote{padding:8px 12px;color:var(--ink3);font-size:12.5px}
+
+/* dry-run dock */
+#dockhost{position:sticky;bottom:8px;z-index:20}
+.dock{margin-top:10px;background:var(--paper);border:1px solid var(--ink);border-radius:var(--r);box-shadow:var(--shadow);padding:10px 12px}
+.dock h3{margin:0;font-size:13px}
+.dgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:10px 18px}
+.dock .fld{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-bottom:6px}
+.dock label{font-size:12px;color:var(--ink3)}
+.in,.dock select,.dock input[type=text],.dock input[type=number]{padding:3px 7px;border:1px solid var(--line2);border-radius:var(--r);background:var(--paper2);min-height:30px;max-width:100%}
+.scrub{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0}
+.scrub input[type=range]{flex:1;min-width:140px;accent-color:var(--accent)}
+.tstate{font:12px/1.6 var(--mono);color:var(--ink2);overflow-wrap:anywhere}
+.tstate b{color:var(--ink);font-weight:600}
+.tl{font:12.5px/1.55 var(--mono);list-style:none;margin:4px 0;padding:0}
+.tl li{display:flex;gap:6px;align-items:flex-start;overflow-wrap:anywhere}
+.tl li.d1{margin-left:14px}.tl li.d2{margin-left:28px}.tl li.d3{margin-left:42px}
+.says{font-size:13.5px;margin:2px 0 4px}
+
+/* sheets */
+#sheet{position:fixed;z-index:40;top:48px;right:0;bottom:0;width:min(580px,100vw);background:var(--paper);border-left:1px solid var(--line2);box-shadow:var(--shadow);display:flex;flex-direction:column}
+#sheet[hidden]{display:none}
+.sh-head{display:flex;align-items:flex-start;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line)}
+.sh-head .eb{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--ink3)}
+.sh-head h2{margin:0;font:600 18px var(--mono);overflow-wrap:anywhere}
+.sh-head>div{flex:1;min-width:0}
+.sh-body{flex:1;overflow:auto;padding:12px 14px 20px}
+.sh-foot{border-top:1px solid var(--line);padding:8px 14px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:var(--paper)}
+.stabs{display:flex;border-bottom:1px solid var(--line);margin:0 -14px 12px;padding:0 14px}
+.stabs button{border:0;background:transparent;padding:7px 12px;border-bottom:2px solid transparent;margin-bottom:-1px}
+.stabs button[aria-selected=true]{border-bottom-color:var(--ink);font-weight:600}
+.dsc{width:100%;border:1px solid transparent;border-bottom-color:var(--line);background:transparent;padding:4px 0;color:var(--ink2);margin-bottom:8px}
+.dsc:hover,.dsc:focus{border-color:var(--line2);padding-left:6px;background:var(--paper2)}
+.plain{color:var(--ink2);margin:6px 0 10px}
+.meta{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:8px 0 12px}
+.sw{display:inline-flex;align-items:center;gap:7px;cursor:pointer;user-select:none}
+.sw input{position:absolute;opacity:0;width:1px;height:1px}
+.sw i{width:30px;height:16px;border:1px solid var(--line2);border-radius:9px;background:var(--paper2);position:relative;flex:none}
+.sw i::after{content:"";position:absolute;left:2px;top:2px;width:10px;height:10px;border-radius:50%;background:var(--ink3)}
+.sw input:checked+i{background:var(--ink);border-color:var(--ink)}
+.sw input:checked+i::after{left:16px;background:var(--paper)}
+.sw input:focus-visible+i{outline:2px solid var(--accent);outline-offset:2px}
+.runs{border:1px solid var(--line);border-radius:var(--r);margin:0 0 12px}
+.runs .rr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;align-items:center;padding:5px 8px;border-bottom:1px solid var(--line);font-size:13px}
+.runs .rr:last-child{border-bottom:0}
+.runs .rr .mono{font-weight:600}
+.runs .rr small{color:var(--ink3);display:block}
+.runs .mvs{display:flex;gap:3px}
+.runs h4{margin:0;padding:5px 8px;font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--ink3);background:var(--paper2);border-bottom:1px solid var(--line)}
+.es{display:grid;grid-template-columns:48px minmax(0,1fr);gap:8px 10px;align-items:start}
+.es>.kw{padding-top:6px;margin:0}
+.cond{display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin:0 0 5px;padding:2px 0}
+.cond.bad{background:var(--bad-soft);border-radius:var(--r)}
+.grp{border-left:2px solid var(--line2);padding:2px 0 2px 9px;margin:0 0 6px}
+.grp.any{border-left-style:dashed}.grp.none{border-left-style:dotted}
+.grp .grp{margin-top:4px;background:var(--paper2);padding-right:6px}
+.gl2{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ink3);margin-bottom:3px}
+.gl2 select{padding:1px 4px;min-height:24px;border:1px solid var(--line2);border-radius:var(--r);background:var(--paper)}
+.tk{padding:3px 7px;border:1px solid var(--line2);border-radius:var(--r);background:var(--paper2);min-height:30px;max-width:100%}
+.tk.o{font-style:italic}
+.tk.bad{border-color:var(--bad)}
+.rm,.mini{border:1px solid transparent;background:transparent;border-radius:var(--r);min-width:26px;height:26px;color:var(--ink3);padding:0 5px}
+.rm:hover,.mini:hover:not([disabled]){border-color:var(--line2);color:var(--ink)}
+.mini[disabled]{opacity:.3;cursor:default}
+.add{border:1px dashed var(--line2);background:transparent;border-radius:var(--r);color:var(--ink3);padding:1px 8px;min-height:26px;font-size:12.5px}
+.add:hover{color:var(--ink);border-color:var(--ink3)}
+.reflock{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;border:1px dashed var(--line2);border-radius:var(--r);padding:2px 6px;background:var(--paper)}
+.reflock .ch.r{border:0;padding:0 2px}
+.chk{margin-top:12px;font-size:13px}
+.chk .bd{display:block;color:var(--bad);margin:2px 0}.chk .ok{color:var(--ok)}
+pre.yaml{font:12.5px/1.55 var(--mono);background:var(--paper2);border:1px solid var(--line);border-radius:var(--r);padding:10px 12px;overflow:auto;margin:6px 0;white-space:pre}
+.kv{display:grid;grid-template-columns:120px minmax(0,1fr);gap:4px 12px;margin:8px 0;font-size:13px}
+.kv dt{color:var(--ink3)}.kv dd{margin:0;overflow-wrap:anywhere}
+
+/* flow (read-only) */
+.flow{display:flex;flex-direction:column;align-items:stretch;gap:0}
+.fn{border:1px solid var(--line2);background:var(--paper);border-radius:var(--r);padding:6px 10px;font-size:13px;position:relative}
+.fn .t{font:11px var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--ink3);display:block}
+.fn.trig{border-radius:18px;align-self:flex-start}
+.fn.match{border-width:2px;text-align:center;font:700 12px var(--mono);letter-spacing:.08em;align-self:center;padding:5px 16px}
+.fn.end{border-style:dashed;align-self:center;text-align:center}
+.fn.pass{border-color:var(--ok)}.fn.fail{border-color:var(--bad);background:var(--bad-soft)}
+.fa{height:22px;align-self:center;border-left:2px solid var(--line2);position:relative;margin:0 0 4px}
+.fa::after{content:"";position:absolute;bottom:-4px;left:-6px;border:5px solid transparent;border-top:7px solid var(--line2);border-bottom:0}
+.fa span{position:absolute;left:10px;top:2px;font:11px var(--mono);color:var(--ink3);white-space:normal;width:min(380px,80vw)}
+.gate{border:1px solid var(--line2);border-radius:var(--r);background:var(--paper2);margin:0 0 6px}
+.gate.all{border-left:4px solid var(--ink)}.gate.any{border-left:4px dashed var(--ink)}.gate.none{border-left:4px dotted var(--ink)}
+.gate>.gh2{font:700 11px var(--mono);letter-spacing:.08em;text-transform:uppercase;padding:4px 8px;border-bottom:1px solid var(--line);display:flex;gap:8px}
+.gate>.gh2 span{font-weight:400;letter-spacing:0;text-transform:none;color:var(--ink3);margin-left:auto}
+.gate .gb{padding:5px 8px}
+.gate .gate{background:var(--paper)}
+.gl{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:baseline;padding:2px 0;position:relative}
+.gl .mk{margin-right:2px}
+.gl.fail{background:var(--bad-soft)}
+.gl.pass{background:var(--ok-soft)}
+.cn{font:11px var(--mono);color:var(--ink3);text-transform:uppercase;letter-spacing:.06em;display:flex;align-items:center;gap:6px}
+.cn::before,.cn::after{content:"";flex:1;border-top:1px solid var(--line)}
+.acts{margin:0;padding:0;list-style:none;display:grid;gap:4px}
+.acts li{border:1px solid var(--line2);background:var(--paper);border-radius:var(--r);padding:4px 9px;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.acts li b{font:11px var(--mono);color:var(--ink3);min-width:14px}
+details.exp{margin:3px 0 2px;font-size:12.5px;width:100%}
+details.exp summary{cursor:pointer;color:var(--ink3)}
+details.exp .gate{margin-top:4px}
+
+/* day sheet bars */
+.lbars{display:grid;gap:6px;margin:6px 0 12px}
+.lb2{display:grid;grid-template-columns:130px minmax(0,1fr) 64px;gap:8px;align-items:center;font-size:13px}
+.lb2 .bar{height:9px;background:var(--h0);border-radius:2px;overflow:hidden}.lb2 .bar i{display:block;height:100%;background:var(--h3)}
+.lb2 b{font:600 12px var(--mono);text-align:right}
+.lb2 a{font:12.5px var(--mono);text-decoration:none}.lb2 a:hover{text-decoration:underline}
+.jl{list-style:none;margin:6px 0;padding:0;display:grid;gap:4px}
+.jl a{display:flex;gap:8px;align-items:baseline;border:1px solid var(--line);border-radius:var(--r);padding:4px 8px;text-decoration:none;font:12.5px var(--mono);background:var(--paper)}
+.jl a:hover{border-color:var(--ink3)}
+
+/* diff */
+.dif{display:grid;gap:3px;margin:6px 0 12px}
+.dr{display:grid;grid-template-columns:84px minmax(0,1fr) 110px;gap:8px;align-items:center;padding:3px 8px;border:1px solid var(--line);border-radius:var(--r);font-size:13px;background:var(--paper)}
+.dr.mv{border-color:var(--ink);background:var(--accent-soft)}
+.dr .mono{overflow-wrap:anywhere}
+.dr .a{font:11.5px var(--mono);color:var(--ink2);text-align:right}
+.lcols{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:4px 0 10px}
+.lcols ol{margin:0;padding:0 0 0 20px;font:12px/1.6 var(--mono)}
+.lcols li.mv{font-weight:700;background:var(--accent-soft)}
+
+/* palette, dialogs, toast */
+dialog{border:1px solid var(--line2);border-radius:var(--r);background:var(--paper);color:var(--ink);padding:0;box-shadow:var(--shadow)}
+dialog::backdrop{background:rgba(10,14,12,.45)}
+#pal{width:min(620px,calc(100vw - 24px));margin:10vh auto auto;max-height:76vh;overflow:hidden}
+#pal[open]{display:flex;flex-direction:column}
+#pal input{border:0;border-bottom:1px solid var(--line);background:var(--paper);padding:11px 14px;font-size:15px;width:100%;outline:0}
+#pal input:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+#pl{list-style:none;margin:0;padding:4px;overflow:auto}
+#pl li{display:grid;grid-template-columns:62px minmax(0,1fr) auto;gap:8px;align-items:baseline;padding:6px 10px;border-radius:var(--r);cursor:pointer}
+#pl li[aria-selected=true]{background:var(--accent-soft);box-shadow:inset 3px 0 0 var(--accent)}
+#pl .k{font:11px var(--mono);color:var(--ink3);text-transform:uppercase;letter-spacing:.05em}
+#pl .t{font:13px var(--mono);overflow-wrap:anywhere}
+#pl .t small{font:12px var(--sans);color:var(--ink3);margin-left:6px}
+#pl .h{font-size:12px;color:var(--ink3)}
+.pfoot{border-top:1px solid var(--line);padding:6px 12px;font-size:12px;color:var(--ink3);display:flex;gap:12px;flex-wrap:wrap}
+#dlg{width:min(560px,calc(100vw - 24px));max-height:92vh;overflow:auto}
+#dlg .db{padding:12px 16px 14px}
+#dlg .dh{display:flex;align-items:center;gap:8px;padding:10px 16px;border-bottom:1px solid var(--line)}
+#dlg h2{margin:0;font-size:15px;flex:1}
+#dlg .efx{margin:8px 0;padding:0;list-style:none;display:grid;gap:6px}
+#dlg .efx li{border:1px solid var(--line);border-left:3px solid var(--warn);background:var(--warn-soft);border-radius:var(--r);padding:6px 9px;font-size:13px}
+#dlg .btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+#toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:300;display:grid;gap:6px;width:min(560px,calc(100vw - 24px))}
+#toast>div{display:flex;gap:10px;align-items:center;background:var(--ink);color:var(--paper);border-radius:var(--r);padding:8px 12px;box-shadow:var(--shadow);font-size:13px}
+#toast button{margin-left:auto;background:transparent;border:1px solid var(--paper);color:var(--paper);border-radius:var(--r);padding:1px 9px;min-height:26px}
+#tip{position:fixed;z-index:250;pointer-events:none;background:var(--ink);color:var(--paper);padding:5px 9px;border-radius:var(--r);font-size:12.5px;max-width:260px}
+#tip[hidden]{display:none}
+
+@media (max-width:1099px){
+  #sheet{top:48px}
+  .facts{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:820px){
+  .board{grid-auto-flow:row;grid-auto-columns:minmax(0,1fr);overflow:visible}
+  .lane:not(.show){display:none}
+  .dgrid{grid-template-columns:minmax(0,1fr)}
+  .dock select{width:100%;min-width:0}
+  body.docked .page{padding-bottom:60vh}
+  .seg button{padding:4px 8px}
+  #dockhost{position:fixed;left:8px;right:8px;bottom:8px;max-height:56vh;overflow:auto;z-index:35}
+  .lcols{grid-template-columns:1fr}
+}
+@media (max-width:560px){
+  .top{gap:8px;padding:6px 10px}.brand small{display:none}
+  .page{padding:10px 10px 90px}
+  .lede{font-size:15.5px}
+  .jump kbd{display:none}
+  .lb2{grid-template-columns:96px minmax(0,1fr) 54px}
+  .dr{grid-template-columns:40px minmax(0,1fr)}.dr .a{grid-column:2;text-align:left}
+  .es{grid-template-columns:1fr}
+  .kv{grid-template-columns:96px minmax(0,1fr)}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+}
+</style>
+</head>
+<body>
+<a class="skiplink" href="#main">Skip to the lanes</a>
+<header class="top" role="banner">
+  <a class="brand" href="#/">qbt-rules<small>sequence lanes</small></a>
+  <button class="jump" id="jumpbtn" aria-haspopup="dialog" aria-keyshortcuts="Control+K"><span aria-hidden="true">&#8981;</span><span class="ph">Jump to a rule, lane, ref or date</span><kbd>Ctrl K</kbd></button>
+  <a class="pill" id="pill" href="#/changes" hidden></a>
+  <button class="btn icon-only ghost" id="theme" aria-label="Switch light or dark theme" title="Theme">&#9680;</button>
+</header>
+<div class="page" id="page">
+  <main id="main" tabindex="-1">
+    <p class="lede" id="lede"></p>
+    <section class="card hero" aria-labelledby="h-year">
+      <div class="hhead">
+        <h2 class="sec" id="h-year">Year</h2>
+        <div class="seg" id="meas" role="radiogroup" aria-label="Heatmap measure"></div>
+        <div class="seg" id="pre" aria-label="Range presets"></div>
+        <span class="sp"></span>
+        <span class="leg" id="leg"></span>
+      </div>
+      <div class="hmwrap"><div id="hm" role="grid" tabindex="0" aria-label="Year heatmap. Arrow keys move, Shift extends a range, Enter opens the day, Space selects, 1 to 4 change the measure, Escape clears."></div></div>
+      <div class="readout" id="readout"></div>
+      <div class="facts" id="facts"></div>
+    </section>
+    <div class="bhead">
+      <h2 class="sec" id="h-lanes">Sequence lanes</h2>
+      <div class="seg" id="viewseg" aria-label="Board view"></div>
+      <span class="scope" id="scope"></span>
+      <span class="sp"></span>
+      <button class="btn sm" id="undo" aria-label="Undo" title="Undo (Ctrl Z)">&#8630; Undo</button>
+      <button class="btn sm" id="redo" aria-label="Redo" title="Redo (Ctrl Shift Z)">&#8631; Redo</button>
+      <a class="btn sm" id="review" href="#/changes">Review changes</a>
+    </div>
+    <div class="tabs2" id="ltabs" role="group" aria-label="Lanes"></div>
+    <div id="board" aria-labelledby="h-lanes"></div>
+    <div id="dockhost"></div>
+  </main>
+</div>
+<aside id="sheet" role="complementary" aria-label="Detail" hidden>
+  <div class="sh-head"><div><div class="eb" id="sh-eb"></div><h2 id="sh-title" tabindex="-1"></h2></div><button class="btn sm ghost" id="sh-x" aria-label="Close panel (Escape)">&times;</button></div>
+  <div class="sh-body" id="sh-body"></div>
+  <div class="sh-foot" id="sh-foot" hidden></div>
+</aside>
+<dialog id="pal" aria-label="Jump to a rule, lane, ref or date">
+  <input id="pin" type="text" role="combobox" aria-expanded="true" aria-controls="pl" aria-autocomplete="list" aria-label="Jump to" placeholder="Rule, lane, $ref, date (12 mar), or a command" autocomplete="off" spellcheck="false">
+  <ul id="pl" role="listbox" aria-label="Results"></ul>
+  <div class="pfoot"><span><kbd>&uarr;</kbd><kbd>&darr;</kbd> choose</span><span><kbd>Enter</kbd> go</span><span><kbd>Esc</kbd> close</span><span>prefix: <kbd>r</kbd> rule <kbd>l</kbd> lane <kbd>$</kbd> ref <kbd>&gt;</kbd> command</span></div>
+</dialog>
+<dialog id="dlg" aria-labelledby="dlgt"><div class="dh"><h2 id="dlgt"></h2><button class="btn sm ghost" id="dlgx" aria-label="Close">&times;</button></div><div class="db" id="dlgb"></div></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="tip" hidden></div>
+<div class="sr" id="live" aria-live="polite" aria-atomic="true"></div>
+<script>
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=n=>Math.round(n).toLocaleString('en-GB');
+const pad=n=>String(n).padStart(2,'0');
+const pct=(a,b)=>b?100*a/b:0;
+const pc1=v=>(v>=10?v.toFixed(0):v>=1?v.toFixed(1):v>0?v.toFixed(2):'0')+'%';
+const mins=s=>s<90?Math.round(s)+' s':s<5400?(s/60).toFixed(1)+' min':(s/3600).toFixed(1)+' h';
+const clone=o=>JSON.parse(JSON.stringify(o));
+const tryS=(f,d)=>{try{return f()}catch(e){return d}};
+const lsGet=k=>tryS(()=>localStorage.getItem(k),null),lsSet=(k,v)=>tryS(()=>localStorage.setItem(k,v));
+
+/* ===== dates: one year ending today, 20 Dec 2026 (UTC) ===== */
+const DAY=864e5,START=Date.UTC(2025,11,21),N=365,TODAY=N-1;
+const MS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const DS=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+const dt=d=>new Date(START+d*DAY);
+const DOW=Array.from({length:N},(_,d)=>(dt(d).getUTCDay()+6)%7);
+const ISO=Array.from({length:N},(_,d)=>{const x=dt(d);return x.getUTCFullYear()+'-'+pad(x.getUTCMonth()+1)+'-'+pad(x.getUTCDate())});
+const MON=Array.from({length:N},(_,d)=>dt(d).getUTCMonth());
+const fromIso=s=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(s||'');if(!m)return null;const d=Math.round((Date.UTC(+m[1],+m[2]-1,+m[3])-START)/DAY);return d>=0&&d<N?d:null};
+const dm=d=>dt(d).getUTCDate()+' '+MS[MON[d]];
+const dlab=d=>DS[DOW[d]]+' '+dm(d);
+const rangeLab=(a,b)=>a===b?dlab(a):(MON[a]===MON[b]?dt(a).getUTCDate()+'–'+dm(b):dm(a)+' – '+dm(b));
+
+/* ===== seeded generator ===== */
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const R=mulberry32(20261220);
+const gauss=()=>{let u=0,v=0;while(!u)u=R();while(!v)v=R();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v)};
+const pois=l=>{if(l<=0)return 0;if(l>30)return Math.max(0,Math.round(l+Math.sqrt(l)*gauss()));const L=Math.exp(-l);let k=0,p=1;do{k++;p*=R()}while(p>L);return k-1};
+const hex=n=>{let s='';for(let i=0;i<n;i++)s+=Math.floor(R()*16).toString(16);return s};
+
+/* ===== the schema vocabulary (the real app reads GET /api/rules/catalog) ===== */
+const FIELDS=[['info.name','str'],['info.state','str'],['info.category','str'],['info.tags','str'],['info.size','size'],['info.progress','num'],['info.ratio','num'],['info.dlspeed','num'],['info.upspeed','num'],['info.num_seeds','num'],['info.num_leechs','num'],['info.eta','num'],['info.seeding_time','num'],['info.added_on','time'],['info.completion_on','time'],['info.tracker','str'],['info.save_path','str'],['info.force_start','bool'],['trackers.url','str'],['trackers.status','num'],['trackers.msg','str'],['files.name','str'],['files.size','size'],['peers.client','str'],['properties.total_wasted','size']];
+const FT=Object.fromEntries(FIELDS);
+const OPS={str:['==','!=','contains','not_contains','matches','in','not_in'],num:['==','!=','>','<','>=','<=','in','not_in'],size:['==','!=','>','<','>=','<=','larger_than','smaller_than'],time:['older_than','newer_than'],bool:['==','!=']};
+const OPL={'==':'is','!=':'is not','>':'above','<':'below','>=':'at least','<=':'at most',larger_than:'larger than',smaller_than:'smaller than',contains:'contains',not_contains:'lacks',matches:'matches',in:'is one of',not_in:'is none of',older_than:'older than',newer_than:'newer than'};
+const flabel=k=>{const [g,f]=k.split('.');return (g==='info'?'':g.replace(/s$/,'')+' ')+f.replace(/_/g,' ')};
+const ACT={stop:{l:'pause',p:[]},start:{l:'resume',p:[]},force_start:{l:'force start',p:[]},release_force_start:{l:'release force start',p:[]},recheck:{l:'recheck',p:[]},reannounce:{l:'reannounce',p:[]},delete_torrent:{l:'delete',dang:1,p:[{n:'delete_files',k:'bool',t:['with files','keep files']}]},set_category:{l:'set category',p:[{n:'category',k:'str',ph:'category'}]},add_tag:{l:'add tag',p:[{n:'tags',k:'list',ph:'tag, tag'}]},remove_tag:{l:'remove tag',p:[{n:'tags',k:'list',ph:'tag, tag'}]},set_tags:{l:'replace tags',p:[{n:'tags',k:'list',ph:'tag, tag'}]},set_upload_limit:{l:'limit upload to',p:[{n:'limit',k:'int',ph:'bytes/s'}]},set_download_limit:{l:'limit download to',p:[{n:'limit',k:'int',ph:'bytes/s'}]},increase_priority:{l:'move up queue',p:[]},decrease_priority:{l:'move down queue',p:[]},set_top_priority:{l:'queue to top',p:[]},set_bottom_priority:{l:'queue to bottom',p:[]},set_file_priority:{l:'set file priority',p:[{n:'priority',k:'int',ph:'0-7'},{n:'pattern',k:'str',ph:'pattern'}]},notify:{l:'notify',p:[{n:'service',k:'enum',o:['discord','slack','ntfy','generic']},{n:'message',k:'str',ph:'message, {name}'}]},arr_blocklist:{l:'blocklist in',p:[{n:'service',k:'enum',o:['sonarr','radarr']},{n:'remove_from_client',k:'bool',t:['and remove from client','keep in client']},{n:'search',k:'bool',t:['and re-search','no re-search']}]}};
+const IDEMP=new Set(['stop','start','force_start','release_force_start','add_tag','remove_tag','set_category','set_file_priority']);
+
+/* ===== contexts: free-form in the engine; the lanes here come from the rules, the schedule and webhooks ===== */
+const NOCTX='(no context)';
+const LANES=[
+ {k:'torrent-imported',kind:'webhook',src:'qBittorrent OnTorrentAdded, one torrent per job'},
+ {k:'download-finished',kind:'webhook',src:'qBittorrent OnTorrentFinished, one torrent per job'},
+ {k:'hourly',kind:'schedule',src:'cron 0 * * * *, all torrents'},
+ {k:'nightly',kind:'schedule',src:'cron 0 3 * * *, all torrents'},
+ {k:'weekly-cleanup',kind:'schedule',src:'cron 0 4 * * 0, all torrents'},
+ {k:'adhoc-run',kind:'manual',src:'CLI or dashboard run, all torrents'},
+ {k:NOCTX,kind:'none',src:'a job submitted without a context'}];
+const LI=Object.fromEntries(LANES.map((l,i)=>[l.k,i])),CTXS=LANES.slice(0,6).map(l=>l.k);
+const LK=l=>LANES[LI[l]];
+const lslug=k=>k===NOCTX?'none':k,lunslug=s=>s==='none'?NOCTX:s;
+
+/* ===== the rules file (what rules.yml would hold) ===== */
+const L=(f,o,v)=>({field:f,operator:o,value:v});
+const A=(type,params)=>params?{type,params}:{type};
+const REFS={
+ vars:{min_ratio:2.0,protected_categories:['keep','seedbox','archive']},
+ conditions:{
+  'private-tracker':{any:[L('trackers.url','contains','.private'),L('trackers.url','contains','iptorrents')]},
+  'public-tracker':{none:[{$ref:'conditions.private-tracker'}]},
+  'protected-content':{all:[L('info.category','in','${vars.protected_categories}')]},
+  'well-seeded':{all:[L('info.ratio','>=','${vars.min_ratio}'),L('info.num_leechs','==',0)]}},
+ actions:{
+  'file-private':[A('set_category',{category:'private'}),A('add_tag',{tags:['private']})],
+  'tidy-seeded':[A('set_bottom_priority'),A('remove_tag',{tags:['force-seeding']})]},
+ meta:{conditions:{'private-tracker':{description:'A tracker URL that is private or gated'},'public-tracker':{description:'None of the torrent’s trackers is private'},'protected-content':{description:'Categories that must never be touched'},'well-seeded':{description:'Seeded past the target ratio with nobody leeching'}},actions:{'file-private':{description:'Category and tag for private-tracker torrents'},'tidy-seeded':{description:'Hand a seeded torrent back to the queue tail'}}}};
+const BASE=[
+{id:'guard-protected',description:'Never touch protected categories: tag them and stop',enabled:true,context:[],stop_on_match:true,conditions:{all:[{$ref:'conditions.protected-content'}]},actions:[A('add_tag',{tags:['protected']})]},
+{id:'blocklist-executables',description:'Blocklist releases that ship executables',enabled:true,context:['torrent-imported','download-finished'],stop_on_match:true,conditions:{any:[L('files.name','matches','(?i)\\.(exe|scr|bat)$')]},actions:[A('arr_blocklist',{service:'sonarr',remove_from_client:true,search:true})]},
+{id:'skip-categorised-movies',description:'Leave movies that already have a category alone',enabled:true,context:['torrent-imported'],stop_on_match:true,conditions:{all:[L('info.category','==','movies')]},actions:[A('add_tag',{tags:['seen']})]},
+{id:'file-private-trackers',description:'File private-tracker torrents under their own category',enabled:true,context:['torrent-imported'],stop_on_match:false,conditions:{all:[{$ref:'conditions.private-tracker'}]},actions:[{$ref:'actions.file-private'}]},
+{id:'tag-hd-movies',description:'Tag 1080p, 2160p and 4K movies as hd',enabled:true,context:['torrent-imported'],stop_on_match:false,conditions:{all:[L('info.name','matches','(?i).*(1080p|2160p|4k).*'),L('info.category','==','movies')]},actions:[A('add_tag',{tags:['hd']})]},
+{id:'tag-unregistered',description:'Tag torrents their tracker no longer knows',enabled:true,context:[],stop_on_match:false,conditions:{all:[L('trackers.msg','contains','Unregistered')]},actions:[A('add_tag',{tags:['unregistered']})]},
+{id:'tag-big-completed',description:'Tag finished torrents over 10 GB',enabled:true,context:['download-finished'],stop_on_match:false,conditions:{all:[L('info.size','larger_than','10GB')]},actions:[A('add_tag',{tags:['large']})]},
+{id:'cap-upload-huge',description:'Cap upload on very large torrents',enabled:false,context:['download-finished'],stop_on_match:false,conditions:{all:[L('info.size','larger_than','50GB')]},actions:[A('set_upload_limit',{limit:5242880})]},
+{id:'notify-completed-private',description:'Tell me when a private torrent finishes',enabled:true,context:['download-finished'],stop_on_match:false,conditions:{all:[{$ref:'conditions.private-tracker'}]},actions:[A('notify',{service:'ntfy',message:'Finished {name}'})]},
+{id:'stop-well-seeded',description:'Pause torrents that are seeded well enough',enabled:true,context:['hourly'],stop_on_match:false,conditions:{all:[{$ref:'conditions.well-seeded'}]},actions:[A('stop')]},
+{id:'unstall-near-complete',description:'Nudge stalled downloads that are almost done',enabled:true,context:['hourly','adhoc-run'],stop_on_match:false,conditions:{all:[L('info.state','==','stalledDL'),L('info.progress','>',0.9)]},actions:[A('recheck'),A('reannounce')]},
+{id:'force-start-private-low-ratio',description:'Force-start private torrents that are under ratio',enabled:true,context:['hourly'],stop_on_match:false,conditions:{all:[L('info.ratio','<',1.0),{$ref:'conditions.private-tracker'}]},actions:[A('force_start')]},
+{id:'release-force-seed',description:'Hand force-seeded torrents back to the queue',enabled:true,context:['hourly','adhoc-run'],stop_on_match:false,conditions:{all:[L('info.tags','contains','force-seeding'),L('info.ratio','>=','${vars.min_ratio}')]},actions:[A('release_force_start'),A('remove_tag',{tags:['force-seeding']})]},
+{id:'limit-public-upload',description:'Throttle upload on busy public torrents',enabled:true,context:['hourly','nightly'],stop_on_match:false,conditions:{all:[{$ref:'conditions.public-tracker'},L('info.upspeed','>',2097152)]},actions:[A('set_upload_limit',{limit:1048576})]},
+{id:'stop-idle-public',description:'Stop public torrents idle for two weeks or well seeded',enabled:true,context:['nightly'],stop_on_match:false,conditions:{all:[L('info.state','==','stalledUP'),{any:[L('info.seeding_time','>',1209600),L('info.ratio','>=','${vars.min_ratio}')]}],none:[{$ref:'conditions.private-tracker'}]},actions:[A('stop')]},
+{id:'remove-errored',description:'Notify and remove torrents in an error state',enabled:true,context:['nightly'],stop_on_match:false,conditions:{any:[L('info.state','in',['error','missingFiles'])]},actions:[A('notify',{service:'ntfy',message:'Removed {name}: {state}'}),A('delete_torrent',{delete_files:false})]},
+{id:'delete-old-seeded',description:'Weekly: delete old torrents that reached ratio 1',enabled:true,context:['weekly-cleanup'],stop_on_match:false,conditions:{all:[L('info.completion_on','older_than','30 days'),L('info.ratio','>=',1.0)],none:[{$ref:'conditions.protected-content'},L('info.tags','contains','permanent')]},actions:[A('delete_torrent',{delete_files:true})]},
+{id:'reset-seed-priority',description:'Weekly: send well-seeded torrents to the queue tail',enabled:true,context:['weekly-cleanup'],stop_on_match:false,conditions:{all:[{$ref:'conditions.well-seeded'}]},actions:[{$ref:'actions.tidy-seeded'}]}];
+let MODEL={rules:clone(BASE)},SAVED={rules:clone(BASE)};
+const BASE_IDS=BASE.map(r=>r.id);
+
+/* ===== lanes are filtered views of the one list ===== */
+const inLane=(r,k)=>k===NOCTX?r.context.length===0:(r.context.length===0||r.context.includes(k));
+const laneRules=(k,rules=MODEL.rules)=>rules.filter(r=>inLane(r,k));
+const lanesOf=(rules)=>Object.fromEntries(LANES.map(l=>[l.k,laneRules(l.k,rules).map(r=>r.id)]));
+const ruleById=(id,rules=MODEL.rules)=>rules.find(r=>r.id===id);
+const fileNo=(id,rules=MODEL.rules)=>rules.findIndex(r=>r.id===id)+1;
+const lanesFor=(r)=>LANES.filter(l=>inLane(r,l.k)).map(l=>l.k);
+const refKey=s=>String(s).split('.').slice(1).join('.');
+function expandActions(list,seen=[]){const o=[];for(const a of list){if(a.$ref){const nm=refKey(a.$ref),b=REFS.actions[nm];if(b&&!seen.includes(nm))o.push(...expandActions(b,[...seen,nm]))}else o.push(a)}return o}
+const hasDelete=r=>expandActions(r.actions).some(a=>a.type==='delete_torrent');
+const stops=r=>r.enabled&&(r.stop_on_match||hasDelete(r));
+const gKeys=c=>['all','any','none'].filter(g=>c&&c[g]&&c[g].length);
+/* static shadowing: an earlier rule that stops or deletes hides a later rule when everything the earlier one
+   requires is also required by the later one (a syntactic test; it never claims more than it can prove) */
+function implies(r,e){
+  const ec=e.conditions;if(!gKeys(ec).length)return true;if(gKeys(ec).some(g=>g!=='all'))return false;
+  const mine=(r.conditions.all||[]).map(x=>JSON.stringify(x));return ec.all.every(x=>mine.includes(JSON.stringify(x)));
+}
+function shadowOf(k,rules=MODEL.rules){
+  const out={},st=[];
+  for(const r of laneRules(k,rules)){
+    if(!r.enabled){out[r.id]={full:null,after:[]};continue}
+    const e=st.find(x=>implies(r,x));out[r.id]={full:e?e.id:null,after:st.map(x=>x.id)};
+    if(stops(r))st.push(r);
+  }
+  return out;
+}
+const deadCount=(k,rules)=>Object.values(shadowOf(k,rules)).filter(s=>s.full).length;
+
+/* ===== planning a move: the file is one list, a lane is a view of it ===== */
+function flipsOf(oldRules,newRules,id){
+  const a=lanesOf(oldRules),b=lanesOf(newRules),out=[];
+  for(const l of LANES){
+    const pre=a[l.k],post=b[l.k];if(!pre.includes(id))continue;
+    const fl=pre.filter(y=>y!==id&&((pre.indexOf(y)<pre.indexOf(id))!==(post.indexOf(y)<post.indexOf(id))));
+    out.push({lane:l.k,pre,post,from:pre.indexOf(id)+1,to:post.indexOf(id)+1,len:pre.length,flips:fl,dead0:deadCount(l.k,oldRules),dead1:deadCount(l.k,newRules)});
+  }
+  return out;
+}
+function planLaneMove(id,k,newIdx){
+  const ids=MODEL.rules.filter(r=>inLane(r,k)).map(r=>r.id),from=ids.indexOf(id);
+  if(from<0||newIdx===from||newIdx<0||newIdx>=ids.length)return null;
+  const rest=ids.filter(x=>x!==id),up=newIdx<from,anchor=up?rest[newIdx]:rest[newIdx-1];
+  const x=ruleById(id),arr=MODEL.rules.filter(r=>r.id!==id),at=arr.findIndex(r=>r.id===anchor);
+  arr.splice(up?at:at+1,0,x);
+  const fx=flipsOf(MODEL.rules,arr,id),jumped=MODEL.rules.filter(r=>!inLane(r,k)&&(MODEL.rules.indexOf(r)-MODEL.rules.indexOf(x))*(arr.indexOf(r)-arr.indexOf(x))<0).map(r=>r.id);
+  return{id,lane:k,rules:arr,fx,jumped,anchor,up,cross:fx.filter(e=>e.lane!==k&&e.flips.length)};
+}
+function planFileMove(id,newIdx){
+  const from=MODEL.rules.findIndex(r=>r.id===id);if(from<0||newIdx===from||newIdx<0||newIdx>=MODEL.rules.length)return null;
+  const arr=MODEL.rules.slice(),[x]=arr.splice(from,1);arr.splice(newIdx,0,x);
+  const fx=flipsOf(MODEL.rules,arr,id);return{id,lane:null,rules:arr,fx,jumped:[],cross:fx.filter(e=>e.flips.length)};
+}
+/* longest increasing subsequence of old positions: what is NOT in it is what "moved" */
+function movedSet(oldIds,newIds){
+  const pos=newIds.filter(i=>oldIds.includes(i)).map(i=>oldIds.indexOf(i)),n=pos.length,len=Array(n).fill(1),prev=Array(n).fill(-1);
+  let best=0;for(let i=0;i<n;i++){for(let j=0;j<i;j++)if(pos[j]<pos[i]&&len[j]+1>len[i]){len[i]=len[j]+1;prev[i]=j}if(len[i]>len[best])best=i}
+  const keep=new Set();for(let i=n?best:-1;i>=0;i=prev[i])keep.add(i);
+  const ids=newIds.filter(i=>oldIds.includes(i));return new Set(ids.filter((_,i)=>!keep.has(i)));
+}
+
+/* ===== evaluator for the dry-run scrubber (mock: approximates the engine) ===== */
+const NOW=Date.UTC(2026,11,20,14,20)/1000;
+const SZ={B:1,KB:1024,MB:1048576,GB:1073741824,TB:1099511627776};
+const sizeOf=v=>{if(typeof v==='number')return v;const m=/^([\d.]+)\s*(B|KB|MB|GB|TB)$/i.exec(String(v));return m?+m[1]*SZ[m[2].toUpperCase()]:NaN};
+const ageOf=v=>{const m=/^(\d+)\s*(hours?|days?)$/i.exec(String(v));return m?+m[1]*(/^h/i.test(m[2])?3600:86400):NaN};
+const valTxt=v=>Array.isArray(v)?v.join(', '):String(v);
+function resolveVal(v){if(typeof v==='string'){const m=/^\$\{vars\.([\w-]+)\}$/.exec(v);if(m&&m[1] in REFS.vars)return REFS.vars[m[1]]}return v}
+function leafTest(l,t){
+  const v=resolveVal(l.value),a=t[l.field],coll=Array.isArray(a),vals=coll?a:[a],op=l.operator;
+  const neg=['!=','not_in','not_contains'].includes(op);
+  const one=x=>{
+    switch(op){
+      case '==':return String(x)===String(v);case '!=':return String(x)!==String(v);
+      case '>':return +x>+v;case '<':return +x<+v;case '>=':return +x>=+v;case '<=':return +x<=+v;
+      case 'contains':return String(x).toLowerCase().includes(String(v).toLowerCase());
+      case 'not_contains':return !String(x).toLowerCase().includes(String(v).toLowerCase());
+      case 'matches':{const s=String(v),ci=/^\(\?i\)/.test(s);try{return new RegExp(s.replace(/^\(\?i\)/,''),ci?'i':'').test(String(x))}catch(e){return false}}
+      case 'in':return (Array.isArray(v)?v:[v]).map(String).includes(String(x));
+      case 'not_in':return !(Array.isArray(v)?v:[v]).map(String).includes(String(x));
+      case 'larger_than':return +x>sizeOf(v);case 'smaller_than':return +x<sizeOf(v);
+      case 'older_than':return +x>0&&NOW-x>ageOf(v);case 'newer_than':return +x>0&&NOW-x<ageOf(v);
+    }return false};
+  return neg?vals.every(one):vals.some(one);
+}
+const actualTxt=a=>Array.isArray(a)?(a.length?a.slice(0,2).join(', ')+(a.length>2?' …':''):'(none)'):String(a);
+function evalCond(node,t,tr,d,path){
+  if(node.$ref){
+    const nm=refKey(node.$ref),b=REFS.conditions[nm],hi=tr.lines.push({d,t:'$ '+nm,ok:false,k:'ref'})-1;
+    if(!b){return false}
+    const ok=evalCond(b,t,tr,d+1,path+'~');tr.lines[hi].ok=ok;tr.res[path]=ok;return ok;
+  }
+  if(node.field!==undefined){const ok=leafTest(node,t);tr.lines.push({d,t:`${flabel(node.field)} ${OPL[node.operator]||node.operator} ${valTxt(resolveVal(node.value))}`,act:actualTxt(t[node.field]),ok,k:'leaf'});tr.res[path]=ok;return ok}
+  let all=true;
+  for(const g of ['all','any','none']){
+    const items=node[g];if(!items||!items.length)continue;
+    const hi=tr.lines.push({d,t:g==='all'?'all of':g==='any'?'any of':'none of',ok:false,k:'g'})-1;
+    const rs=items.map((c,i)=>evalCond(c,t,tr,d+1,path+(path?'.':'')+g+'.'+i));
+    const ok=g==='all'?rs.every(Boolean):g==='any'?rs.some(Boolean):!rs.some(Boolean);
+    tr.lines[hi].ok=ok;if(!ok)all=false;
+  }
+  return all;
+}
+function applyAction(a,t){
+  const p=a.params||{},def=ACT[a.type],lab=(def?def.l:a.type)+(def?def.p.map(q=>{const v=p[q.n];return v===undefined?'':q.k==='bool'?' '+q.t[v?0:1]:' '+valTxt(v)}).join(''):'');
+  const sk=why=>({txt:lab,st:'skipped',why});
+  switch(a.type){
+    case 'add_tag':{const have=t['info.tags'],add=(p.tags||[]).filter(x=>!have.includes(x));if(!add.length)return sk('already in desired state');have.push(...add);return{txt:lab,st:'applied'}}
+    case 'remove_tag':{const have=t['info.tags'],r=(p.tags||[]).filter(x=>have.includes(x));if(!r.length)return sk('already in desired state');t['info.tags']=have.filter(x=>!r.includes(x));return{txt:lab,st:'applied'}}
+    case 'set_tags':t['info.tags']=[...(p.tags||[])];return{txt:lab,st:'applied'};
+    case 'set_category':if(t['info.category']===p.category)return sk('already in desired state');t['info.category']=p.category;return{txt:lab,st:'applied'};
+    case 'stop':if(/^paused|^stopped/.test(t['info.state']))return sk('already paused');t['info.state']=t['info.progress']>=1?'pausedUP':'pausedDL';return{txt:lab,st:'applied'};
+    case 'start':if(!/^paused|^stopped/.test(t['info.state']))return sk('already running');t['info.state']='uploading';return{txt:lab,st:'applied'};
+    case 'force_start':if(t['info.force_start'])return sk('already force started');t['info.force_start']=true;return{txt:lab,st:'applied'};
+    case 'release_force_start':if(!t['info.force_start'])return sk('not force started');t['info.force_start']=false;return{txt:lab,st:'applied'};
+    case 'delete_torrent':t._deleted=true;return{txt:lab,st:'applied'};
+    case 'set_upload_limit':t['info.up_limit']=p.limit;return{txt:lab,st:'applied'};
+    default:return{txt:lab,st:'applied'};
+  }
+}
+const snap=t=>`${t._deleted?'DELETED':t['info.state']} · category ${t['info.category']||'(none)'} · tags ${t['info.tags'].join(',')||'(none)'}`;
+function simulate(k,t0){
+  const t=clone(t0),steps=[];let stopped=null,delBy=null;
+  for(const r of laneRules(k)){
+    const st={id:r.id,kind:'',trace:null};
+    if(!r.enabled){st.kind='paused'}
+    else if(stopped||t._deleted){st.kind='unreached';st.why=t._deleted?`torrent deleted by ${delBy}`:`${stopped} stopped it (stop on match)`}
+    else{
+      const tr={lines:[],res:{}};st.trace=tr;st.ok=evalCond(r.conditions,t,tr,0,'');
+      if(!st.ok)st.kind='nomatch';
+      else{st.kind='match';st.acts=expandActions(r.actions).map(a=>applyAction(a,t));if(t._deleted&&!delBy)delBy=r.id;if(r.stop_on_match)stopped=r.id}
+    }
+    st.after=snap(t);steps.push(st);
+  }
+  return{steps,final:clone(t)};
+}
+const T0=(o)=>Object.assign({'info.state':'downloading','info.category':'','info.tags':[],'info.size':2.1e9,'info.progress':.02,'info.ratio':0,'info.num_leechs':3,'info.upspeed':0,'info.seeding_time':0,'info.completion_on':-1,'info.force_start':false,'info.up_limit':-1,'trackers.url':['https://tracker.openpub.example/announce'],'trackers.msg':['Success'],'files.name':['video.mkv']},o);
+const TORRENTS=[
+ {id:'movie-new',label:'Movie.Title.2026.2160p.BluRay.x265-GRP (new, category movies, public)',t:T0({'info.name':'Movie.Title.2026.2160p.BluRay.x265-GRP','info.category':'movies','info.size':5.8e10,'files.name':['Movie.Title.2026.2160p.mkv','sample.mkv']})},
+ {id:'series-private',label:'Series.S03E04.1080p.WEB-DL-GRP (new, private tracker)',t:T0({'info.name':'Series.S03E04.1080p.WEB-DL-GRP','info.category':'tv','info.progress':.31,'trackers.url':['https://tracker.iptorrents.example/announce'],'info.size':3.4e9})},
+ {id:'exe-bundle',label:'Setup.Pack.2026.Crack-Bundle (contains .exe)',t:T0({'info.name':'Setup.Pack.2026.Crack-Bundle','files.name':['setup.exe','readme.txt'],'info.size':8e8})},
+ {id:'iso-protected',label:'Old.Linux.ISO.x86_64 (seedbox category, ratio 5.1, 90 days old)',t:T0({'info.name':'Old.Linux.ISO.x86_64','info.state':'stalledUP','info.category':'seedbox','info.tags':['permanent'],'info.size':4.2e9,'info.progress':1,'info.ratio':5.1,'info.num_leechs':0,'info.seeding_time':7.7e6,'info.completion_on':NOW-90*86400})},
+ {id:'doc-seeded',label:'Documentary.Series.1080p.WEB (seeded, ratio 3.4, 45 days old)',t:T0({'info.name':'Documentary.Series.1080p.WEB','info.state':'uploading','info.category':'tv','info.size':1.2e10,'info.progress':1,'info.ratio':3.4,'info.num_leechs':0,'info.upspeed':3.1e6,'info.seeding_time':3.9e6,'info.completion_on':NOW-45*86400})},
+ {id:'stalled',label:'Stalled.Download.720p (94% done, private, tracker says unregistered)',t:T0({'info.name':'Stalled.Download.720p','info.state':'stalledDL','info.progress':.94,'info.ratio':.3,'trackers.url':['https://tracker.iptorrents.example/announce'],'trackers.msg':['Unregistered torrent'],'info.size':6e9})}];
+TORRENTS.forEach(x=>{x.t['info.hash']=hex(40)});
+const TID=Object.fromEntries(TORRENTS.map(x=>[x.id,x]));
+
+/* ===== a year of fake history ===== */
+/* per rule and context: mean matches per successful job, and the share of its actions found already done */
+const RATE={'guard-protected':{'torrent-imported':[.012,.2],'download-finished':[.01,.3],hourly:[6,.97],nightly:[6,.97],'weekly-cleanup':[6,.97],'adhoc-run':[6,.97]},
+ 'blocklist-executables':{'torrent-imported':[.012,0],'download-finished':[.003,0]},'skip-categorised-movies':{'torrent-imported':[.17,.1]},'file-private-trackers':{'torrent-imported':[.26,.05]},'tag-hd-movies':{'torrent-imported':[.3,.05]},
+ 'tag-unregistered':{'torrent-imported':[.004,0],'download-finished':[.006,0],hourly:[1.4,.8],nightly:[1.4,.8],'weekly-cleanup':[1.4,.8],'adhoc-run':[1.4,.8]},
+ 'cap-upload-huge':{},'tag-big-completed':{'download-finished':[.09,.05]},'notify-completed-private':{'download-finished':[.24,0]},'stop-well-seeded':{hourly:[1.6,.8]},
+ 'unstall-near-complete':{hourly:[.35,0],'adhoc-run':[.35,0]},'force-start-private-low-ratio':{hourly:[.8,.75]},'release-force-seed':{hourly:[.25,.5],'adhoc-run':[.25,.5]},
+ 'limit-public-upload':{hourly:[2.1,.6],nightly:[2.1,.6]},'stop-idle-public':{nightly:[1.4,.15]},'remove-errored':{nightly:[.25,0]},'delete-old-seeded':{'weekly-cleanup':[7,0]},'reset-seed-priority':{'weekly-cleanup':[12,.3]}};
+const TAGHD_END=fromIso('2026-11-24');
+const INC=[fromIso('2026-03-09'),fromIso('2026-03-15')],OUT=fromIso('2026-06-17'),SLOW=fromIso('2026-10-02');
+const HOL=d=>(d>=fromIso('2026-08-08')&&d<=fromIso('2026-08-16'))?.07:(d>=fromIso('2025-12-24')&&d<=fromIso('2025-12-27'))?.15:1;
+const DUR={'torrent-imported':1.1,'download-finished':1.3,hourly:6.4,nightly:55,'weekly-cleanup':140,'adhoc-run':7};
+const nAct=id=>expandActions(BASE.find(r=>r.id===id).actions).length;
+const D=Array.from({length:N},()=>({n:0,f:0,run:0,ex:0,cn:Array(6).fill(0),cf:Array(6).fill(0)}));
+const RM={};BASE_IDS.forEach(id=>{RM[id]={};CTXS.forEach(c=>{if(RATE[id][c])RM[id][c]=new Int32Array(N)})});
+(function gen(){
+  for(let d=0;d<N;d++){
+    const wd=DOW[d],hol=HOL(d),inc=d>=INC[0]&&d<=INC[1],out=d===OUT;
+    const n=[pois(14*hol*(wd>=5?1.4:1)),pois(11*hol*(wd>=5?1.3:1)),out?0:(d===TODAY?14:24),out?0:(d===TODAY?0:1),wd===6?1:0,pois((inc?2.6:.3)*(hol<1?0:1))];
+    const x=D[d];
+    for(let c=0;c<6;c++){
+      const p=inc&&c!==3?.9:d===SLOW&&c===2?.09:c===4?.12:.0016,f=Math.min(n[c],pois(n[c]*p)),ok=n[c]-f;
+      x.cn[c]=n[c];x.cf[c]=f;x.n+=n[c];x.f+=f;x.run+=ok*DUR[CTXS[c]]*(1+.05*gauss())*(d===SLOW&&c===2?5:1)+f*(inc?.5:20);
+      BASE_IDS.forEach(id=>{const rt=RATE[id][CTXS[c]];if(!rt)return;
+        if(id==='tag-hd-movies'&&d>=TAGHD_END)return;if(id==='skip-categorised-movies'&&d<TAGHD_END)return;
+        const m=pois(rt[0]*ok);RM[id][CTXS[c]][d]=m;x.ex+=m*nAct(id)*(1-rt[1])});
+    }
+  }
+})();
+function ruleVol(id,k,a,b){let s=0;const arr=RM[id]&&RM[id][k];if(!arr)return 0;for(let d=a;d<=b;d++)s+=arr[d];return s}
+function laneVol(k,a,b){let s=0,j=0,f=0;const ci=CTXS.indexOf(k);if(ci<0)return{runs:0,failed:0,matches:0};for(let d=a;d<=b;d++){j+=D[d].cn[ci];f+=D[d].cf[ci]}
+  for(const id of BASE_IDS)s+=ruleVol(id,k,a,b);return{runs:j,failed:f,matches:s}}
+function sumD(a,b){const o={n:0,f:0,run:0,ex:0};for(let d=a;d<=b;d++){const x=D[d];o.n+=x.n;o.f+=x.f;o.run+=x.run;o.ex+=x.ex}return o}
+/* failed jobs for the debug inspector: derived from the day counts, at most five shown */
+const FAILERR=['AuthenticationError: Authentication to qBittorrent failed at http://qbittorrent:8080: Forbidden (IP banned after repeated failed logins)','RequestTimeoutError: qBittorrent at http://qbittorrent:8080 did not answer in time (5 s to connect, 30 s to answer)','ConnectionError: Cannot reach qBittorrent at http://qbittorrent:8080: Connection refused'];
+function failedJobs(d){
+  const r=mulberry32(d*7919+13),out=[];const x=D[d];
+  for(let c=0;c<6;c++)for(let i=0;i<x.cf[c];i++){if(out.length>=5)return out;
+    const inc=d>=INC[0]&&d<=INC[1];out.push({n:out.length,id:hexOf(r,8)+'-'+hexOf(r,4)+'-'+hexOf(r,4),ctx:CTXS[c],at:pad(Math.floor(r()*24))+':'+pad(Math.floor(r()*60)),dur:inc?(.3+r()*.6).toFixed(2):(r()<.6?(30+r()*5).toFixed(2):(.2+r()*.4).toFixed(2)),err:FAILERR[inc?0:Math.floor(r()*3)]})}
+  return out;
+}
+function hexOf(r,n){let s='';for(let i=0;i<n;i++)s+=Math.floor(r()*16).toString(16);return s}
+/* ===== state and routing: hash only, so reload and back work and a reverse-proxy sub-path is safe ===== */
+const MEAS=['jobs','failures','duration','actions'];
+const MK={jobs:{d:'n',lab:'Jobs'},failures:{d:'f',lab:'Failures'},duration:{d:'run',lab:'Run time'},actions:{d:'ex',lab:'Actions applied'}};
+const S={m:'jobs',sel:null,anchor:null,cur:TODAY,lane:'torrent-imported',view:'lanes',route:{k:'home'},dry:null,focusKey:null,moved:new Set()};
+function parseHash(){
+  const h=(location.hash||'#/').slice(1)||'/',[p,q]=h.split('?'),P=new URLSearchParams(q||''),seg=p.split('/').filter(Boolean).map(decodeURIComponent);
+  S.m=MEAS.includes(P.get('m'))?P.get('m'):'jobs';
+  const a=fromIso(P.get('from')),b=fromIso(P.get('to'));S.sel=a!==null?(b!==null?[Math.min(a,b),Math.max(a,b)]:[a,a]):null;
+  const ln=lunslug(P.get('lane')||'');S.lane=LI[ln]!==undefined?ln:S.lane;S.view=P.get('view')==='file'?'file':'lanes';
+  S.dry=P.get('dry')&&TID[P.get('dry')]?{tid:P.get('dry'),step:Math.max(0,+P.get('step')||0)}:null;
+  const d=fromIso(seg[1]);let r={k:'home'};
+  if(seg[0]==='day'&&d!==null)r={k:'day',d};
+  else if(seg[0]==='job'&&d!==null&&seg[2]!==undefined)r={k:'job',d,n:+seg[2]||0};
+  else if(seg[0]==='rule'&&seg[1])r={k:'rule',id:seg[1],tab:['s','f','y'].includes(P.get('v'))?P.get('v'):'s'};
+  else if(seg[0]==='ref'&&seg[2]&&['conditions','actions'].includes(seg[1]))r={k:'ref',kind:seg[1],name:seg[2]};
+  else if(seg[0]==='changes')r={k:'changes'};
+  S.route=r;
+}
+function build(o={}){
+  const r=o.route||S.route,m=o.m??S.m,sel=o.sel===undefined?S.sel:o.sel,lane=o.lane??S.lane,view=o.view??S.view,dry=o.dry===undefined?S.dry:o.dry,q=new URLSearchParams();
+  let p='/';if(r.k==='day')p='/day/'+ISO[r.d];else if(r.k==='job')p='/job/'+ISO[r.d]+'/'+r.n;else if(r.k==='rule')p='/rule/'+encodeURIComponent(r.id);else if(r.k==='ref')p='/ref/'+r.kind+'/'+encodeURIComponent(r.name);else if(r.k==='changes')p='/changes';
+  if(m!=='jobs')q.set('m',m);if(sel){q.set('from',ISO[sel[0]]);if(sel[1]!==sel[0])q.set('to',ISO[sel[1]])}
+  if(lane!=='torrent-imported')q.set('lane',lslug(lane));if(view==='file')q.set('view','file');
+  if(dry){q.set('dry',dry.tid);if(dry.step)q.set('step',dry.step)}
+  if(r.k==='rule'&&r.tab&&r.tab!=='s')q.set('v',r.tab);
+  const s=q.toString();return '#'+p+(s?'?'+s:'');
+}
+function nav(o,replace){const h=build(o);if(replace){history.replaceState(null,'',location.pathname+location.search+h);apply()}else if(location.hash===h)apply();else location.hash=h}
+function apply(){const prev=S.route;parseHash();renderAll();renderSheet(prev)}
+addEventListener('hashchange',apply);
+const rg=()=>S.sel||[0,N-1];
+
+/* ===== history: undo, redo, dirty ===== */
+let H=[{label:'Opened',rules:clone(MODEL.rules)}],HI=0,pend=null,pendLabel='';
+const dirty=()=>JSON.stringify(MODEL.rules)!==JSON.stringify(SAVED.rules);
+function commit(label){clearTimeout(pend);pend=null;if(JSON.stringify(MODEL.rules)===JSON.stringify(H[HI].rules))return;H=H.slice(0,HI+1);H.push({label,rules:clone(MODEL.rules)});HI++;renderChrome()}
+function edited(label){pendLabel=label;clearTimeout(pend);pend=setTimeout(()=>commit(label),600)}
+function flush(){if(pend)commit(pendLabel)}
+function undo(){flush();if(HI<=0)return toast('Nothing to undo');const l=H[HI].label;HI--;MODEL.rules=clone(H[HI].rules);S.moved=new Set();renderAll();renderSheet();say('Undid: '+l);toast('Undid: '+l)}
+function redo(){flush();if(HI>=H.length-1)return toast('Nothing to redo');HI++;MODEL.rules=clone(H[HI].rules);S.moved=new Set();renderAll();renderSheet();say('Redid: '+H[HI].label);toast('Redid: '+H[HI].label)}
+function revertAll(){flush();MODEL.rules=clone(SAVED.rules);commit('Reverted to the saved file');renderAll();renderSheet();toast('Reverted to the saved file')}
+function save(){flush();SAVED.rules=clone(MODEL.rules);renderAll();renderSheet();toast('Saved (mock). The real app sends PUT /api/rules/source with If-Match, then the server validates.')}
+function diffSummary(){
+  const a=SAVED.rules.map(r=>r.id),b=MODEL.rules.map(r=>r.id),mv=movedSet(a,b);
+  const added=b.filter(i=>!a.includes(i)),removed=a.filter(i=>!b.includes(i));
+  const edit=b.filter(i=>a.includes(i)&&JSON.stringify(ruleById(i))!==JSON.stringify(ruleById(i,SAVED.rules)));
+  return{a,b,mv,added,removed,edit};
+}
+
+/* ===== misc ui ===== */
+function say(t){const l=$('#live');l.textContent='';setTimeout(()=>{l.textContent=t},30)}
+function toast(msg,act,fn,ms=5200){const t=document.createElement('div');t.innerHTML='<span></span>'+(act?'<button></button>':'');t.firstChild.textContent=msg;if(act){const b=$('button',t);b.textContent=act;b.onclick=()=>{fn();t.remove()}}$('#toast').append(t);while($('#toast').children.length>3)$('#toast').firstChild.remove();if(ms)setTimeout(()=>t.remove(),ms);return t}
+const tip=$('#tip');
+function showTip(html,x,y){tip.innerHTML=html;tip.hidden=false;const w=tip.offsetWidth,h=tip.offsetHeight;tip.style.left=Math.max(8,Math.min(innerWidth-w-8,x-w/2))+'px';tip.style.top=Math.max(8,y-h-14)+'px'}
+const hideTip=()=>{tip.hidden=true};
+
+/* ===== aggregation, thresholds ===== */
+const quant=(arr,p)=>{const s=[...arr].sort((a,b)=>a-b);return s.length?s[Math.min(s.length-1,Math.floor(p*s.length))]:0};
+const TH={};MEAS.forEach(m=>{const v=D.map(a=>a[MK[m].d]).filter(x=>x>0);TH[m]=m==='failures'?[1,3,10]:[quant(v,.3),quant(v,.6),quant(v,.88)]});
+const lvl=(m,v)=>{const t=TH[m];return v<=0?0:v<=t[0]?1:v<=t[1]?2:v<=t[2]?3:4};
+const mval=(m,a)=>a[MK[m].d];
+const failLv=a=>a.f===0?0:a.f/a.n>.25?3:a.f/a.n>.05?2:1;
+let INCW=null;(function(){let best=0,bs=0;for(let s=0;s+6<N;s+=1){const f=sumD(s,s+6).f;if(f>best){best=f;bs=s}}let a=bs,b=bs+6;while(D[a].f<3&&a<b)a++;while(D[b].f<3&&b>a)b--;INCW=[a,b]})();
+
+/* ===== heatmap: the scope control (0005's, with its measures, range select, day drill and keys) ===== */
+const CELL=13,P=16,LX=28,TY=20,COLS=Math.floor((N-1+6)/7)+1,HW=LX+COLS*P,HH=TY+7*P;
+const colOf=d=>Math.floor((d+6)/7);
+function renderHeat(){
+  const m=S.m;let rows=Array.from({length:7},()=>'');
+  for(let d=0;d<N;d++){
+    const a=D[d],x=LX+colOf(d)*P,y=TY+DOW[d]*P,v=mval(m,a),l=a.n===0?-1:lvl(m,v),fl=failLv(a),sz=[0,4,7,10][fl];
+    rows[DOW[d]]+=`<rect id="c${d}" role="gridcell" class="c ${l<0?'nd':m==='failures'?'fz'+Math.max(l,0):'l'+l}" data-d="${d}" x="${x}" y="${y}" width="${CELL}" height="${CELL}" rx="2" aria-label="${esc(dlab(d)+': '+(a.n?fmt(a.n)+' jobs, '+a.f+' failed':'no jobs recorded'))}"/>`+(fl&&m!=='failures'?`<path class="ft" data-d="${d}" d="M${x+CELL} ${y+CELL-sz}V${y+CELL}H${x+CELL-sz}Z"/>`:'');
+  }
+  let ml='';for(let d=0;d<N;d++)if(DOW[d]===0&&dt(d).getUTCDate()<=7)ml+=`<text class="ml" x="${LX+colOf(d)*P}" y="12" data-mon="${MON[d]}" data-d="${d}">${MS[MON[d]]}</text>`;
+  const wl=[0,2,4,6].map(r=>`<text x="0" y="${TY+r*P+10}">${DS[r]}</text>`).join('');
+  $('#hm').innerHTML=`<svg viewBox="0 0 ${HW} ${HH}" width="${HW}" height="${HH}"><defs><pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="5" style="fill:var(--paper2)"/><line x1="0" y1="0" x2="0" y2="5" style="stroke:var(--line2);stroke-width:2"/></pattern></defs>${ml}${wl}${rows.map(r=>`<g role="row">${r}</g>`).join('')}<rect id="cur" class="cur" width="${CELL+4}" height="${CELL+4}"/></svg>`;
+  paintSel();placeCur();
+}
+function paintSel(pre){
+  const s=pre||S.sel,svg=$('#hm svg');if(!svg)return;svg.classList.toggle('has',!!s);
+  $$('#hm .c, #hm .ft').forEach(e=>{const d=+e.dataset.d;e.classList.toggle('in',!!s&&d>=s[0]&&d<=s[1])});
+  $$('#hm .c').forEach(e=>e.setAttribute('aria-selected',!!s&&+e.dataset.d>=s[0]&&+e.dataset.d<=s[1]));
+}
+function placeCur(){const c=$('#cur');if(!c)return;const d=S.cur;c.setAttribute('x',LX+colOf(d)*P-2);c.setAttribute('y',TY+DOW[d]*P-2);$('#hm').setAttribute('aria-activedescendant','c'+d)}
+function dayLine(d){const a=D[d];return a.n?`<b>${esc(dlab(d))}</b> ${fmt(a.n)} jobs, ${a.f} failed (${pc1(pct(a.f,a.n))}), ${mins(a.run)} run time, ${fmt(a.ex)} actions applied`:`<b>${esc(dlab(d))}</b> no jobs recorded (the worker was down)`}
+function renderReadout(){
+  const d=S.cur,sel=S.sel&&S.sel[1]>S.sel[0];
+  $('#readout').innerHTML=`<span>${dayLine(d)}</span><span class="sp"></span><button class="btn sm" data-open="${d}">Open day</button>`+(sel?`<span>${S.sel[1]-S.sel[0]+1} days selected</span><button class="btn sm" data-clear>Clear range</button>`:S.sel?'<button class="btn sm" data-clear>Clear</button>':'');
+}
+function setCur(d,live){S.cur=Math.max(0,Math.min(N-1,d));placeCur();renderReadout();if(live){const c=$('#c'+S.cur);c&&c.scrollIntoView({block:'nearest',inline:'nearest'});say(dlab(S.cur)+': '+(D[S.cur].n?fmt(D[S.cur].n)+' jobs, '+D[S.cur].f+' failed':'no jobs'))}}
+function selectRange(a,b){S.anchor=a;S.cur=Math.max(a,b);nav({sel:[Math.min(a,b),Math.max(a,b)]},true)}
+function clearSel(){S.anchor=null;nav({sel:null},true)}
+const hm=$('#hm');let drag=null;
+hm.addEventListener('pointerdown',e=>{const c=e.target.closest('[data-d]');if(!c||e.pointerType!=='mouse'||e.button||c.classList.contains('ml'))return;drag={a:+c.dataset.d,moved:false}});
+hm.addEventListener('pointermove',e=>{
+  const c=e.target.closest('.c');if(!c){if(!drag)hideTip();return}
+  const d=+c.dataset.d;
+  if(drag&&e.buttons&1&&d!==drag.a){drag.moved=true;paintSel([Math.min(drag.a,d),Math.max(drag.a,d)])}
+  if(d!==S.cur){S.cur=d;placeCur();renderReadout()}
+  const a=D[d];showTip(`<b>${esc(dlab(d))}</b><br>${a.n?fmt(a.n)+' jobs &middot; '+a.f+' failed<br>'+mins(a.run)+' run &middot; '+fmt(a.ex)+' applied':'no jobs recorded'}`,e.clientX,e.clientY);
+});
+hm.addEventListener('pointerleave',hideTip);
+document.addEventListener('pointerup',e=>{
+  if(!drag)return;const dr=drag;drag=null;
+  const el=document.elementFromPoint(e.clientX,e.clientY),c=el&&el.closest&&el.closest('#hm .c'),d=c?+c.dataset.d:dr.a;
+  if(dr.moved){selectRange(dr.a,d);return}
+  if(!c)return;
+  if(e.shiftKey&&S.anchor!==null)return selectRange(S.anchor,d);
+  if(S.sel&&S.sel[0]===d&&S.sel[1]===d)return nav({route:{k:'day',d}});
+  selectRange(d,d);
+});
+hm.addEventListener('click',e=>{const m=e.target.closest('.ml');if(m){const mo=+m.dataset.mon,y=dt(+m.dataset.d).getUTCFullYear();let a=-1,b=-1;for(let d=0;d<N;d++)if(MON[d]===mo&&dt(d).getUTCFullYear()===y){if(a<0)a=d;b=d}selectRange(a,b);return}
+  if(!e.detail&&e.target.closest('.c')){const d=+e.target.closest('.c').dataset.d;selectRange(d,d)}});
+hm.addEventListener('keydown',e=>{
+  const mv={ArrowLeft:-7,ArrowRight:7,ArrowUp:-1,ArrowDown:1,PageUp:-28,PageDown:28};
+  if(e.key in mv){e.preventDefault();const o=S.cur;setCur(o+mv[e.key],true);if(e.shiftKey){if(S.anchor===null)S.anchor=S.sel?S.sel[0]:o;selectRange(S.anchor,S.cur)}return}
+  if(e.key==='Home'){e.preventDefault();setCur(0,true)}else if(e.key==='End'){e.preventDefault();setCur(N-1,true)}
+  else if(e.key==='Enter'){e.preventDefault();selectRange(S.cur,S.cur);nav({route:{k:'day',d:S.cur}})}
+  else if(e.key===' '){e.preventDefault();S.sel&&S.sel[0]===S.cur&&S.sel[1]===S.cur?clearSel():selectRange(S.cur,S.cur)}
+  else if(e.key==='Escape'&&S.sel){e.preventDefault();e.stopPropagation();clearSel()}
+  else if(/^[1-4]$/.test(e.key)&&!e.ctrlKey&&!e.metaKey&&!e.altKey)nav({m:MEAS[+e.key-1]},true);
+});
+$('#readout').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.clear!==undefined)clearSel();else if(b.dataset.open){const d=+b.dataset.open;selectRange(d,d);nav({route:{k:'day',d}})}});
+function renderControls(){
+  $('#meas').innerHTML=MEAS.map((m,i)=>`<button role="radio" aria-checked="${S.m===m}" data-m="${m}" tabindex="${S.m===m?0:-1}" title="Key ${i+1}">${MK[m].lab}</button>`).join('');
+  const pr=[['Whole year',0,N-1],['90 days',N-90,N-1],['30 days',N-30,N-1],['7 days',N-7,N-1],['The incident',INCW[0],INCW[1]]],cur=rg();
+  $('#pre').innerHTML=pr.map(([l,a,b])=>`<button data-a="${a}" data-b="${b}" aria-pressed="${cur[0]===a&&cur[1]===b}">${l}</button>`).join('');
+  const lv=S.m==='failures'?['--f1','--f2','--f3','--f4']:['--h1','--h2','--h3','--h4'];
+  $('#leg').innerHTML='<span>Less</span><i style="background:var(--h0)"></i>'+lv.map(v=>`<i style="background:var(${v})"></i>`).join('')+'<span>More</span><i class="hat"></i><span>no data</span>'+(S.m!=='failures'?'<i style="background:var(--f4);border-color:var(--f4)"></i><span>corner: failed jobs</span>':'');
+}
+$('#meas').addEventListener('click',e=>{const b=e.target.closest('button');if(b)nav({m:b.dataset.m},true)});
+$('#meas').addEventListener('keydown',e=>{const i=MEAS.indexOf(S.m),k=e.key;if(k==='ArrowRight'||k==='ArrowDown'||k==='ArrowLeft'||k==='ArrowUp'){e.preventDefault();nav({m:MEAS[(i+(k==='ArrowRight'||k==='ArrowDown'?1:3))%4]},true);$('#meas [aria-checked=true]').focus()}});
+$('#pre').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const a=+b.dataset.a,z=+b.dataset.b;if(a===0&&z===N-1)clearSel();else selectRange(a,z)});
+
+/* ===== lede and facts ===== */
+function renderLede(){
+  const [a,b]=rg(),g=sumD(a,b);let mt=0;LANES.forEach(l=>{mt+=laneVol(l.k,a,b).matches});
+  const dead=[];for(const l of LANES){const sh=shadowOf(l.k);for(const id in sh)if(sh[id].full)dead.push({id,lane:l.k,by:sh[id].full})}
+  let s=`<b>${esc(S.sel?rangeLab(a,b):'The last 12 months')}</b>: <b>${fmt(g.n)}</b> jobs ran the rules through ${LANES.length-1} lanes, <b>${fmt(g.f)}</b> failed; <b>${fmt(mt)}</b> rule matches.`;
+  if(dead.length){const u=[...new Set(dead.map(x=>x.id))];s+=` <a href="#/rule/${encodeURIComponent(u[0])}">${esc(u[0])}</a> is unreachable in ${esc(dead.find(x=>x.id===u[0]).lane)}, behind <a href="#/rule/${encodeURIComponent(dead[0].by)}">${esc(dead[0].by)}</a> (stop on match)`+(u.length>1?`, and ${u.length-1} more`:'')+`: ${fmt(ruleVol(u[0],dead[0].lane,a,b))} matches in this range.`}
+  $('#lede').innerHTML=s;
+}
+function renderFacts(){
+  const [a,b]=rg(),g=sumD(a,b),days=b-a+1;
+  const f=(lb,big,sub)=>`<div class="fact"><div class="lb">${lb}</div><div class="big">${big}</div><div class="sub">${sub}</div></div>`;
+  $('#facts').innerHTML=f('Jobs',fmt(g.n),fmt(g.n/days)+' a day')+f('Failed',fmt(g.f),pc1(pct(g.f,g.n))+' of jobs')+f('Run time',mins(g.run),mins(g.run/Math.max(1,g.n))+' a job')+f('Actions applied',fmt(g.ex),fmt(g.ex/days)+' a day');
+}
+/* ===== the tag sentence (compact, with nested groups, $ref and ${vars} chips) ===== */
+const refName=r=>String(r).replace(/^(conditions|actions)\./,'');
+const refHref=r=>{const [k,...n]=String(r).split('.');return '#/ref/'+k+'/'+encodeURIComponent(n.join('.'))};
+const refChip=r=>`<a class="ch r" href="${refHref(r)}" title="Shared block ${esc(r)}. A $ref stands alone: nothing can be written beside it.">${esc(refName(r))}</a>`;
+function valChip(v){
+  if(typeof v==='string'){const m=/^\$\{vars\.([\w-]+)\}$/.exec(v);if(m&&m[1] in REFS.vars)return `<span class="ch v var" title="refs.vars.${esc(m[1])} = ${esc(valTxt(REFS.vars[m[1]]))}">${esc(m[1])}</span>`}
+  return `<span class="ch v">${esc(valTxt(v))}</span>`;
+}
+const leafChips=l=>`<span class="ch f" title="${esc(l.field)}">${esc(FT[l.field]?flabel(l.field):l.field||'field')}</span><span class="ch o">${esc(OPL[l.operator]||l.operator)}</span>${valChip(l.value)}`;
+const nodeChips=n=>n.$ref?refChip(n.$ref):n.field!==undefined?leafChips(n):`<span class="par">(</span>${condChips(n)}<span class="par">)</span>`;
+function condChips(c){
+  const gs=gKeys(c);if(!gs.length)return '<span class="ch o">anything</span>';
+  return gs.map((g,i)=>{const lead=i===0?(g==='all'?'':g==='any'?'any of':'unless'):(g==='all'?'and':g==='any'?'and any of':'unless');
+    return (lead?`<span class="kw">${lead}</span>`:'')+c[g].map(nodeChips).join(`<span class="kw">${g==='all'?'and':'or'}</span>`)}).join(' ');
+}
+function actChips(a){
+  if(a.$ref)return refChip(a.$ref);const d=ACT[a.type];let s=`<span class="ch a${d&&d.dang?' dang':''}" title="${esc(a.type)}">${esc(d?d.l:a.type)}</span>`;
+  if(d)d.p.forEach(p=>{const v=(a.params||{})[p.n];if(v===undefined)return;s+=p.k==='bool'?`<span class="ch o">${esc(p.t[v?0:1])}</span>`:`<span class="ch v">${esc(valTxt(v))}</span>`});return s;
+}
+const sentence=r=>`<span class="kw">if</span> ${condChips(r.conditions)} <span class="kw">then</span> ${r.actions.map(actChips).join(' <span class="kw">then</span> ')}`;
+function plain(r){
+  const lf=l=>l.$ref?refName(l.$ref):l.field!==undefined?`${FT[l.field]?flabel(l.field):l.field} ${OPL[l.operator]||l.operator} “${valTxt(l.value)}”`:'('+cp(l)+')';
+  const cp=c=>{const gs=gKeys(c);return gs.length?gs.map((g,i)=>(i?(g==='none'?' unless ':' and '):(g==='none'?'unless ':''))+(g==='any'?'any of: ':'')+c[g].map(lf).join(g==='all'?' and ':' or ')).join(''):'anything'};
+  const af=a=>{if(a.$ref)return refName(a.$ref);const d=ACT[a.type];return (d?d.l:a.type)+(d?d.p.map(p=>{const v=(a.params||{})[p.n];return v===undefined?'':p.k==='bool'?' '+p.t[v?0:1]:' '+valTxt(v)}).join(''):'')};
+  return `${r.context.length?'In '+r.context.join(' or ')+', if ':'In every context, if '}${cp(r.conditions)}, then ${r.actions.map(af).join(', then ')}.${r.stop_on_match?' It then stops later rules for that torrent.':''}`;
+}
+
+/* ===== the board ===== */
+function renderViewSeg(){
+  $('#viewseg').innerHTML=[['lanes','Lanes'],['file','File order']].map(([k,l])=>`<button data-view="${k}" aria-pressed="${S.view===k}">${l}</button>`).join('');
+  const [a,b]=rg();$('#scope').textContent='Bars: matches in '+(S.sel?rangeLab(a,b):'the whole year')+', log scale. Order is the file’s.';
+  $('#undo').disabled=HI<=0;$('#redo').disabled=HI>=H.length-1;
+}
+$('#viewseg').addEventListener('click',e=>{const b=e.target.closest('button');if(b)nav({view:b.dataset.view},true)});
+function renderPill(){
+  const p=$('#pill'),on=dirty();p.hidden=!on;if(!on)return;const s=diffSummary(),bits=[];
+  if(s.mv.size)bits.push(s.mv.size+' moved');if(s.edit.length)bits.push(s.edit.length+' edited');if(s.added.length)bits.push(s.added.length+' added');
+  p.textContent='● '+(bits.join(', ')||'changed')+'. Review';$('#review').hidden=false;
+}
+function renderChrome(){renderViewSeg();renderPill()}
+function renderLaneTabs(){
+  $('#ltabs').innerHTML=LANES.map(l=>{const v=laneVol(l.k,...rg()),dc=deadCount(l.k,MODEL.rules);return `<button class="lt" data-lane="${esc(l.k)}" aria-current="${S.lane===l.k}">${esc(l.k)}<small>${laneRules(l.k).length}${dc?' · '+dc+' dead':''}</small></button>`}).join('');
+}
+$('#ltabs').addEventListener('click',e=>{const b=e.target.closest('[data-lane]');if(!b)return;S.lane=b.dataset.lane;nav({lane:S.lane},true);const el=$(`.lane[data-lane="${CSS.escape(S.lane)}"]`);if(el&&innerWidth>820)el.scrollIntoView({inline:'center',block:'nearest'})});
+function verdict(r,st,idx){
+  if(!st)return '';
+  if(st.kind==='paused')return '<div class="verd"><span class="mk skip" aria-hidden="true">||</span><span>Paused, not run.</span></div>';
+  if(st.kind==='unreached')return `<div class="verd"><span class="mk skip" aria-hidden="true">-</span><span>Not reached: ${esc(st.why)}.</span></div>`;
+  if(st.kind==='nomatch'){const bad=st.trace.lines.find(l=>l.k==='leaf'&&!l.ok);return `<div class="verd"><span class="mk fail" aria-hidden="true">✕</span><span>No match${bad?': '+esc(bad.t)+' (actual '+esc(bad.act)+')':''}.</span></div>`}
+  return `<div class="verd"><span class="mk pass" aria-hidden="true">✓</span><span>Matched. ${st.acts.map(a=>esc(a.txt)+' ('+a.st+')').join('; ')}${ruleById(r.id).stop_on_match?'. Stops this torrent here.':''}</span></div>`;
+}
+function cardHTML(r,k,i,stepNo,sh,max,sim,dryStep){
+  const a=rg(),v=ruleVol(r.id,k,a[0],a[1]),all=lanesFor(r),others=all.filter(x=>x!==k),dead=sh.full,after=sh.after.length;
+  const del=hasDelete(r),n=laneRules(k).length,fk=k+'|'+r.id;
+  const st=sim&&sim.steps[i],fut=sim&&i>=dryStep,cur=sim&&i===dryStep-1;
+  const bdg=[];
+  if(r.stop_on_match)bdg.push('<span class="bdg warn" title="stop_on_match: later rules skip a torrent this rule matched">&#9632; stops rest</span>');
+  if(del)bdg.push('<span class="bdg bad" title="delete_torrent: later rules skip the deleted torrent">deletes</span>');
+  if(!r.enabled)bdg.push('<span class="bdg">paused</span>');
+  if(dead)bdg.push(`<span class="bdg warn" title="Every torrent this rule matches is already taken by ${esc(dead)} above it">unreachable: behind ${esc(dead)}</span>`);
+  else if(after&&r.enabled)bdg.push(`<span class="bdg" title="Only sees torrents that ${esc(sh.after.join(', '))} did not stop or delete">after ${after} stop${after>1?'s':''}</span>`);
+  const also=r.context.length===0?'<div class="also"><span class="bdg" title="No context: this rule runs in every lane, at this place in the file">runs in every lane</span></div>':others.length?`<div class="also" aria-label="Also runs in">also in ${others.map(o=>{const rr=laneRules(o),p=rr.findIndex(x=>x.id===r.id)+1;return `<a href="${build({lane:o})}" data-golane="${esc(o)}" title="Step ${p} of ${rr.length} in ${esc(o)}">${esc(o)} ${p}/${rr.length}</a>`}).join('')}</div>`:(r.context.length===0?'':'');
+  return `<li class="step ${r.enabled?'':'off'} ${dead?'dead':''} ${S.route.k==='rule'&&S.route.id===r.id?'sel':''} ${S.moved.has(r.id)?'moved':''} ${fut?'fut':''} ${cur?'cur':''}" data-rule="${esc(r.id)}" data-lane="${esc(k)}" data-i="${i}" ${cur?'aria-current="step"':''}>
+  <span class="node" aria-hidden="true">${r.enabled?stepNo:''}</span>
+  <div class="rc"><div class="grip" aria-hidden="false"><button tabindex="-1" data-mv="-1" aria-label="Move ${esc(r.id)} up in ${esc(k)}" ${i?'':'disabled'}>&#9650;</button><span class="gh" data-grip title="Drag to reorder in this lane">&#8942;&#8942;</span><button tabindex="-1" data-mv="1" aria-label="Move ${esc(r.id)} down in ${esc(k)}" ${i<n-1?'':'disabled'}>&#9660;</button></div>
+  <div class="cb"><div class="ct"><a class="rid mono" href="#/rule/${encodeURIComponent(r.id)}" data-fk="${esc(fk)}" aria-label="${esc(r.id)}, step ${stepNo||'paused'} of ${n} in ${esc(k)}, file position ${fileNo(r.id)}${dead?', unreachable':''}. Alt arrow keys move it.">${esc(r.id)}</a><span class="fno" title="Position in rules.yml, the one list">#${fileNo(r.id)}</span>${bdg.join('')}</div>
+  <div class="sent">${sentence(r)}</div>
+  <div class="vol" title="${fmt(v)} matches in the range"><span class="bar"><i style="width:${max&&v?Math.max(3,100*Math.log1p(v)/Math.log1p(max)):0}%"></i></span><b>${fmt(v)}</b></div>
+  ${also}${sim?verdict(r,st,i):''}</div></div></li>`;
+}
+function laneHTML(l,sim,dryStep){
+  const rs=laneRules(l.k),[a,b]=rg(),lv=laneVol(l.k,a,b),sh=shadowOf(l.k);let step=0;
+  const max=Math.max(1,...rs.map(r=>ruleVol(r.id,l.k,a,b)));
+  const items=rs.map((r,i)=>cardHTML(r,l.k,i,r.enabled?++step:0,sh[r.id],max,sim&&sim.k===l.k?sim:null,dryStep)).join('');
+  const dry=S.dry&&S.lane===l.k;
+  return `<section class="lane ${S.lane===l.k?'focus':''} ${S.lane===l.k?'show':''}" data-lane="${esc(l.k)}" aria-labelledby="lh-${esc(lslug(l.k))}">
+  <header><h3 id="lh-${esc(lslug(l.k))}">${esc(l.k)}</h3><button class="btn sm" data-dry="${esc(l.k)}" aria-pressed="${dry}">Dry run</button>
+  <div class="kind">${esc(l.kind)}: ${esc(l.src)}</div>
+  <div class="lm">${rs.filter(r=>r.enabled).length} rules run in this order${rs.some(r=>!r.enabled)?' ('+rs.filter(r=>!r.enabled).length+' paused)':''}. ${l.kind==='none'?'No job runs without a context.':fmt(lv.runs)+' runs, '+fmt(lv.failed)+' failed.'}</div></header>
+  <ol class="track" aria-label="Rules in ${esc(l.k)} in execution order">${items}</ol></section>`;
+}
+let SIM=null;
+function renderBoard(){
+  renderLaneTabs();renderViewSeg();
+  if(S.view==='file'){$('#ltabs').hidden=true;$('#board').innerHTML=fileHTML();restoreFocus();return}
+  $('#ltabs').hidden=false;
+  const dry=S.dry;SIM=null;
+  if(dry){const t=dryTorrent();SIM=simulate(S.lane,t);SIM.k=S.lane;SIM.t=t}
+  $('#board').className='board';
+  $('#board').innerHTML=LANES.map(l=>laneHTML(l,SIM,dry?dry.step:0)).join('');
+  restoreFocus();
+}
+function restoreFocus(){
+  if(!S.focusKey)return;const el=$(`[data-fk="${CSS.escape(S.focusKey)}"]`)||$(`.frow[data-id="${CSS.escape(S.focusKey.split('|').pop())}"] a`);S.focusKey=null;if(el)el.focus({preventScroll:false});
+}
+function fileHTML(){
+  const [a,b]=rg(),sh=Object.fromEntries(LANES.map(l=>[l.k,shadowOf(l.k)]));
+  const head=`<div class="frow head hd"><span class="n">#</span><span class="rn">One list, in the order the engine reads it</span>${LANES.map(l=>`<span class="d" title="${esc(l.k)}">${esc(l.k)}</span>`).join('')}<span class="fl"></span></div>`;
+  const rows=MODEL.rules.map((r,i)=>{
+    const cells=LANES.map(l=>{if(!inLane(r,l.k))return '<span class="d"></span>';const p=laneRules(l.k).filter(x=>x.enabled).findIndex(x=>x.id===r.id)+1,dead=sh[l.k][r.id].full;return `<span class="d"><b class="${r.enabled?'':'off'} ${dead?'dead':''}" title="step ${p||'paused'} in ${esc(l.k)}${dead?', unreachable':''}">${r.enabled?p:'-'}</b></span>`}).join('');
+    return `<div class="frow ${S.route.k==='rule'&&S.route.id===r.id?'sel':''} ${S.moved.has(r.id)?'moved':''}" data-id="${esc(r.id)}" data-i="${i}"><span class="n">${i+1}</span><span class="rn"><span class="gh" data-fgrip title="Drag to reorder the file">&#8942;</span><a href="#/rule/${encodeURIComponent(r.id)}" data-fk="file|${esc(r.id)}" aria-label="${esc(r.id)}, file position ${i+1}. Alt arrow keys move it in the file.">${esc(r.id)}</a></span>${cells}<span class="fl">${r.stop_on_match?'<span class="bdg warn" title="stop on match">&#9632;</span>':''}${hasDelete(r)?'<span class="bdg bad" title="deletes">del</span>':''}${r.context.length===0?'<span class="bdg" title="no context: runs in every lane">any</span>':''}</span></div>`}).join('');
+  return `<div class="card fileview" role="region" aria-label="rules.yml order">${head}${rows}<p class="fnote">Each circle is the rule’s step in that lane. Moving a row here moves it in the file, so it can change its step in several lanes at once; the toast and Review changes list which. Alt+Up and Alt+Down move a focused row.</p></div>`;
+}
+$('#board').addEventListener('click',e=>{
+  const d=e.target.closest('[data-dry]');if(d){const k=d.dataset.dry;if(S.dry&&S.lane===k)nav({dry:null,lane:k},true);else nav({dry:{tid:S.dry?S.dry.tid:'movie-new',step:0},lane:k},true);return}
+  const g=e.target.closest('[data-golane]');if(g){e.preventDefault();const k=g.dataset.golane,rid=g.closest('.step').dataset.rule;S.lane=k;S.focusKey=k+'|'+rid;nav({lane:k},true);return}
+  const m=e.target.closest('[data-mv]');if(m){const li=m.closest('.step');const k=li.dataset.lane,i=+li.dataset.i;requestMove(li.dataset.rule,k,i+ +m.dataset.mv);return}
+  if(e.target.closest('a,button,select,input'))return;
+  const rc=e.target.closest('.rc');if(rc){const li=rc.closest('.step');nav({route:{k:'rule',id:li.dataset.rule,tab:S.route.k==='rule'?S.route.tab:'s'}})}
+  const fr=e.target.closest('.frow:not(.head)');if(fr&&!e.target.closest('a')&&!e.target.closest('[data-fgrip]'))nav({route:{k:'rule',id:fr.dataset.id,tab:'s'}});
+});
+/* twins: the same rule in other lanes lights up */
+function twins(id,on){$$('.step').forEach(li=>li.classList.toggle('twin',on&&li.dataset.rule===id))}
+$('#board').addEventListener('mouseover',e=>{const li=e.target.closest('.step');if(li)twins(li.dataset.rule,true)});
+$('#board').addEventListener('mouseleave',()=>twins('',false));
+$('#board').addEventListener('focusin',e=>{const li=e.target.closest('.step');if(li)twins(li.dataset.rule,true)});
+$('#board').addEventListener('focusout',()=>twins('',false));
+$('#board').addEventListener('keydown',e=>{
+  const li=e.target.closest('.step'),fr=e.target.closest('.frow:not(.head)');
+  if(li&&e.target.closest('.rid')){
+    const k=li.dataset.lane,i=+li.dataset.i,n=laneRules(k).length;
+    if(e.altKey&&(e.key==='ArrowUp'||e.key==='ArrowDown'||e.key==='Home'||e.key==='End')){e.preventDefault();const to=e.key==='ArrowUp'?i-1:e.key==='ArrowDown'?i+1:e.key==='Home'?0:n-1;requestMove(li.dataset.rule,k,to);return}
+    if(!e.altKey&&!e.ctrlKey&&(e.key==='ArrowUp'||e.key==='ArrowDown')){e.preventDefault();const o=li.parentElement.children[i+(e.key==='ArrowUp'?-1:1)];o&&$('.rid',o).focus()}
+  }else if(fr&&e.target.closest('a')){
+    const i=+fr.dataset.i,n=MODEL.rules.length;
+    if(e.altKey&&(e.key==='ArrowUp'||e.key==='ArrowDown'||e.key==='Home'||e.key==='End')){e.preventDefault();requestFileMove(fr.dataset.id,e.key==='ArrowUp'?i-1:e.key==='ArrowDown'?i+1:e.key==='Home'?0:n-1);return}
+    if(!e.altKey&&(e.key==='ArrowUp'||e.key==='ArrowDown')){e.preventDefault();const o=fr.parentElement.querySelectorAll('.frow:not(.head)')[i+(e.key==='ArrowUp'?-1:1)];o&&$('a',o).focus()}
+  }
+});
+
+/* ===== moving: lanes are a view, the file is one list ===== */
+function movedMsg(plan,label){
+  const mine=plan.fx.find(f=>f.lane===plan.lane)||plan.fx[0],parts=[];
+  if(plan.lane)parts.push(`${plan.id} moved from step ${mine.from} to ${mine.to} in ${plan.lane}`);else parts.push(`${plan.id} moved to file position ${MODEL.rules.findIndex(r=>r.id===plan.id)+1}`);
+  plan.cross.filter(c=>c.lane!==plan.lane).forEach(c=>parts.push(`also ${c.lane}: step ${c.from} to ${c.to}`));
+  return parts.join('; ');
+}
+function commitPlan(plan,label){
+  MODEL.rules=plan.rules;S.moved=new Set([plan.id]);S.focusKey=(plan.lane?plan.lane:'file')+'|'+plan.id;
+  commit(label||movedMsg(plan));renderAll();renderSheet();const m=movedMsg(plan),dead=plan.fx.filter(f=>f.dead1>f.dead0);
+  say(m);toast(m+(dead.length?'. This makes '+(dead[0].dead1-dead[0].dead0)+' rule(s) unreachable in '+dead[0].lane+'.':''),'Undo',undo,7000);
+  setTimeout(()=>{S.moved=new Set()},1800);
+}
+function requestMove(id,k,newIdx){
+  const plan=planLaneMove(id,k,newIdx);if(!plan)return;
+  if(plan.cross.length)return confirmMove(plan);
+  commitPlan(plan);
+}
+function requestFileMove(id,newIdx){const plan=planFileMove(id,newIdx);if(plan)commitPlan(plan)}
+const ord=n=>n+(n%10===1&&n!==11?'st':n%10===2&&n!==12?'nd':n%10===3&&n!==13?'rd':'th');
+function confirmMove(plan){
+  const x=ruleById(plan.id),k=plan.lane,explicit=x.context.length>=2;
+  const fx=plan.cross.map(c=>{
+    const risky=c.flips.some(y=>stops(ruleById(y))||stops(x));
+    return `<li><b class="mono">${esc(c.lane)}</b>: ${esc(plan.id)} goes from ${ord(c.from)} to ${ord(c.to)} of ${c.len}, now ${c.to>c.from?'after':'before'} ${c.flips.map(y=>'<span class="mono">'+esc(y)+'</span>').join(', ')}.${risky?' <b>One of them stops or deletes, so what runs on a torrent can change.</b>':''}${c.dead1>c.dead0?' <b>That leaves '+(c.dead1-c.dead0)+' more rule(s) unreachable there.</b>':''}${c.dead1<c.dead0?' That makes '+(c.dead0-c.dead1)+' rule(s) reachable again.':''}<div class="lcols"><ol aria-label="Before, in ${esc(c.lane)}">${c.pre.map(i=>`<li class="${i===plan.id?'mv':''}">${esc(i)}</li>`).join('')}</ol><ol aria-label="After, in ${esc(c.lane)}">${c.post.map(i=>`<li class="${i===plan.id?'mv':''}">${esc(i)}</li>`).join('')}</ol></div></li>`}).join('');
+  $('#dlgt').textContent=`Moving ${plan.id} also reorders other lanes`;
+  $('#dlgb').innerHTML=`<p>rules.yml is one list; a lane is the part of it that runs in one context. To put <span class="mono">${esc(plan.id)}</span> ${plan.up?'above':'below'} <span class="mono">${esc(plan.anchor)}</span> in <b class="mono">${esc(k)}</b>, it is placed right ${plan.up?'before':'after'} it in the file${plan.jumped.length?', jumping over '+plan.jumped.length+' rule'+(plan.jumped.length>1?'s':'')+' that '+(plan.jumped.length>1?'do':'does')+' not run in '+esc(k)+' ('+plan.jumped.map(j=>'<span class="mono">'+esc(j)+'</span>').join(', ')+')':''}. ${esc(plan.id)} runs in ${lanesFor(x).length>1?lanesFor(x).length+' lanes':'every lane'}, so:</p><ul class="efx">${fx}</ul>
+  <div class="btns"><button class="btn primary" id="cm-go">Move in the file order</button>${explicit?`<button class="btn" id="cm-split" title="Creates a second rule for ${esc(k)} only">Split by context, move only in ${esc(k)}</button>`:''}<button class="btn" id="cm-no">Cancel</button></div>
+  <p class="plain" style="font-size:12.5px">${explicit?`Splitting keeps ${esc(plan.id)} as it is for ${esc(x.context.filter(c=>c!==k).join(', '))} and adds <span class="mono">${esc(plan.id+'-'+k)}</span> for ${esc(k)} at the new place. A new id starts a new history; the old counts stay with ${esc(plan.id)}.`:'This rule has no context list, so it cannot be split: it would have to name every context, and miss any added later.'}</p>`;
+  const dl=$('#dlg');dl.showModal();$('#cm-go').focus();
+  $('#cm-go').onclick=()=>{dl.close();commitPlan(plan)};$('#cm-no').onclick=()=>dl.close();
+  if(explicit)$('#cm-split').onclick=()=>{dl.close();splitMove(plan)};
+}
+function splitMove(plan){
+  const x=ruleById(plan.id),k=plan.lane,nid=plan.id+'-'+k;if(ruleById(nid))return toast('A rule named '+nid+' exists already');
+  const copy=clone(x);copy.id=nid;copy.context=[k];copy.description=(x.description||x.id)+' ('+k+')';
+  const rules=MODEL.rules.filter(r=>r.id!==plan.id||true).map(r=>r.id===plan.id?Object.assign({},r,{context:r.context.filter(c=>c!==k)}):r);
+  // place the copy where the lane move asked, relative to the same anchor
+  const at=rules.findIndex(r=>r.id===plan.anchor);rules.splice(plan.up?at:at+1,0,copy);
+  MODEL.rules=rules;S.moved=new Set([nid]);S.focusKey=k+'|'+nid;commit(`Split ${plan.id}: ${nid} for ${k}`);renderAll();renderSheet();say(`Split into ${nid}`);toast(`Split: ${nid} now runs only in ${k}, at the new place.`,'Undo',undo,7000);setTimeout(()=>{S.moved=new Set()},1800);
+}
+/* pointer drag within a lane (or within the file view) */
+let dr=null;
+document.addEventListener('pointerdown',e=>{
+  const g=e.target.closest('[data-grip],[data-fgrip]');if(!g||e.button)return;
+  const file=g.hasAttribute('data-fgrip'),li=g.closest(file?'.frow':'.step');
+  dr={file,id:file?li.dataset.id:li.dataset.rule,lane:file?null:li.dataset.lane,from:+li.dataset.i,pid:e.pointerId,ok:true,to:null,x:e.clientX,y:e.clientY,moved:false};
+  e.preventDefault();
+});
+document.addEventListener('pointermove',e=>{
+  if(!dr||e.pointerId!==dr.pid)return;
+  if(!dr.moved){if(Math.abs(e.clientY-dr.y)<4&&Math.abs(e.clientX-dr.x)<4)return;dr.moved=true;document.body.classList.add('dragging');dr.ghost=document.createElement('div');dr.ghost.className='dragghost';dr.ghost.textContent=dr.id;document.body.append(dr.ghost)}
+  dr.ghost.style.left=e.clientX+12+'px';dr.ghost.style.top=e.clientY+8+'px';
+  $$('.dropline').forEach(x=>x.remove());$$('.lane.dropbad').forEach(x=>x.classList.remove('dropbad'));
+  const el=document.elementFromPoint(e.clientX,e.clientY);dr.ok=false;dr.to=null;
+  if(dr.file){const box=el&&el.closest('.fileview');if(!box)return;const rows=[...box.querySelectorAll('.frow:not(.head)')];let j=rows.length;for(let i=0;i<rows.length;i++){const r=rows[i].getBoundingClientRect();if(e.clientY<r.top+r.height/2){j=i;break}}
+    dr.ok=true;dr.to=j>dr.from?j-1:j;const dl=document.createElement('div');dl.className='dropline';dl.style.margin='0';(rows[j]||rows[rows.length-1]).insertAdjacentElement(j<rows.length?'beforebegin':'afterend',dl);return}
+  const lane=el&&el.closest('.lane');if(!lane)return;
+  if(lane.dataset.lane!==dr.lane){lane.classList.add('dropbad');dr.bad=lane.dataset.lane;return}
+  const ol=$('ol.track',lane),items=[...ol.children];let j=items.length;
+  for(let i=0;i<items.length;i++){const r=items[i].getBoundingClientRect();if(e.clientY<r.top+r.height/2){j=i;break}}
+  dr.ok=true;dr.bad=null;dr.to=j>dr.from?j-1:j;const dl=document.createElement('li');dl.className='dropline';dl.setAttribute('aria-hidden','true');ol.insertBefore(dl,items[j]||null);
+});
+function endDrag(cancel){
+  if(!dr)return;const d=dr;dr=null;document.body.classList.remove('dragging');d.ghost&&d.ghost.remove();$$('.dropline').forEach(x=>x.remove());$$('.lane.dropbad').forEach(x=>x.classList.remove('dropbad'));
+  if(cancel||!d.moved)return;
+  if(d.ok&&d.to!==null&&d.to!==d.from){d.file?requestFileMove(d.id,d.to):requestMove(d.id,d.lane,d.to)}
+  else if(d.bad)toast(`${d.id} can only be ordered in ${d.lane}. To make it run in ${d.bad}, add that context in its sentence.`);
+}
+document.addEventListener('pointerup',e=>{if(dr&&e.pointerId===dr.pid)endDrag(false)});
+document.addEventListener('pointercancel',()=>endDrag(true));
+document.addEventListener('keydown',e=>{if(dr&&e.key==='Escape'){e.stopPropagation();endDrag(true)}},true);
+
+/* ===== dry-run dock: a fake torrent walked through one lane, step by step ===== */
+let DRYOV={};
+function dryTorrent(){const t=clone(TID[S.dry.tid].t);if(DRYOV.tid===S.dry.tid){if(DRYOV.ratio!==''&&DRYOV.ratio!==undefined&&!isNaN(+DRYOV.ratio))t['info.ratio']=+DRYOV.ratio;if(DRYOV.cat!==undefined)t['info.category']=DRYOV.cat}return t}
+let playT=null;
+function renderDock(){
+  const h=$('#dockhost');
+  document.body.classList.toggle('docked',!!S.dry&&S.view!=='file');
+  if(!S.dry||S.view==='file'){h.innerHTML='';clearInterval(playT);return}
+  const k=S.lane,n=SIM.steps.length,st=Math.min(S.dry.step,n);
+  const ov=DRYOV.tid===S.dry.tid?DRYOV:{};
+  h.innerHTML=`<section class="dock" aria-label="Dry run on ${esc(k)}"><div class="dgrid"><div>
+  <div class="fld"><h3 class="mono">Dry run: ${esc(k)}</h3><span class="sp"></span><button class="btn sm" data-dryx>Close</button></div>
+  <div class="fld"><label for="dt">Fake torrent</label><select id="dt">${TORRENTS.map(x=>`<option value="${x.id}" ${x.id===S.dry.tid?'selected':''}>${esc(x.label)}</option>`).join('')}</select></div>
+  <div class="fld"><label for="dr">ratio</label><input id="dr" type="number" step="0.1" min="0" style="width:84px" value="${ov.ratio!==undefined?esc(ov.ratio):esc(TID[S.dry.tid].t['info.ratio'])}"><label for="dc">category</label><input id="dc" type="text" style="width:120px" value="${esc(ov.cat!==undefined?ov.cat:TID[S.dry.tid].t['info.category'])}" spellcheck="false"></div>
+  <div class="tstate" id="dstate"></div></div>
+  <div><div class="scrub"><button class="btn sm" data-ds="-1" aria-label="Previous step">&#9664; Prev</button><input id="dsl" type="range" min="0" max="${n}" value="${st}" aria-label="Step of the dry run" aria-valuetext=""><button class="btn sm" data-ds="1" aria-label="Next step">Next &#9654;</button><button class="btn sm" data-dplay aria-pressed="false">Play</button><button class="btn sm" data-ds0>Reset</button></div>
+  <div id="dnarr" aria-live="polite"></div></div></div></section>`;
+  narr();
+}
+function narr(){
+  const k=S.lane,n=SIM.steps.length,s=Math.min(S.dry.step,n),t0=SIM.t;
+  $('#dsl').value=s;$('#dsl').setAttribute('aria-valuetext',s?`Step ${s} of ${n}: ${SIM.steps[s-1].id}`:'Start');
+  const stt=s?SIM.steps[s-1].after:snap(t0);$('#dstate').innerHTML=`<b>${esc(t0['info.name'])}</b><br>${esc(stt)}<br>ratio ${esc(t0['info.ratio'])} · progress ${Math.round(t0['info.progress']*100)}%`;
+  let h='';
+  if(!s)h=`<p class="says">The torrent as it arrives. Rules run in the lane’s order, one after another, each seeing what the earlier ones changed. Press Next to run rule 1 of ${n}.</p>`;
+  else{
+    const st=SIM.steps[s-1],r=ruleById(st.id);
+    h=`<p class="says"><b>Step ${s} of ${n}: <a class="mono" href="#/rule/${encodeURIComponent(st.id)}">${esc(st.id)}</a></b> ${st.kind==='match'?'matched.':st.kind==='nomatch'?'did not match.':st.kind==='paused'?'is paused, so it does not run.':'was not reached: '+esc(st.why)+'.'}</p>`;
+    if(st.trace)h+=`<ul class="tl">${st.trace.lines.map(l=>`<li class="d${Math.min(3,l.d)}"><span class="mk ${l.ok?'pass':'fail'}" aria-hidden="true">${l.ok?'✓':'✕'}</span><span>${esc(l.t)}${l.act!==undefined?' <span style="color:var(--ink3)">(actual '+esc(l.act)+')</span>':''} <span class="sr">${l.ok?'true':'false'}</span></span></li>`).join('')}</ul>`;
+    if(st.kind==='match')h+=`<ul class="tl">${st.acts.map(a=>`<li><span class="mk ${a.st==='applied'?'pass':'skip'}" aria-hidden="true">${a.st==='applied'?'✓':'-'}</span><span>${esc(a.txt)}: ${a.st}${a.why?' ('+esc(a.why)+')':''}</span></li>`).join('')}</ul>${r.stop_on_match?`<p class="says">Stop on match: the remaining ${n-s} rule${n-s===1?'':'s'} in this lane skip this torrent.</p>`:''}`;
+  }
+  $('#dnarr').innerHTML=h;
+}
+function setStep(v){
+  const n=SIM.steps.length;S.dry.step=Math.max(0,Math.min(n,v));
+  history.replaceState(null,'',location.pathname+location.search+build({dry:S.dry}));renderBoard();
+  $('#dsl')&&narr();const li=$('.step.cur');li&&li.scrollIntoView({block:'nearest'});
+}
+$('#dockhost').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.ds)setStep(S.dry.step+ +b.dataset.ds);
+  else if('ds0' in b.dataset){setStep(0);stopPlay()}
+  else if('dryx' in b.dataset)nav({dry:null},true);
+  else if('dplay' in b.dataset){if(playT)stopPlay();else{if(S.dry.step>=SIM.steps.length)setStep(0);b.setAttribute('aria-pressed','true');b.textContent='Pause';playT=setInterval(()=>{if(S.dry.step>=SIM.steps.length)return stopPlay();setStep(S.dry.step+1)},1000)}}
+});
+function stopPlay(){clearInterval(playT);playT=null;const b=$('[data-dplay]');if(b){b.setAttribute('aria-pressed','false');b.textContent='Play'}}
+$('#dockhost').addEventListener('input',e=>{
+  if(e.target.id==='dsl')return setStep(+e.target.value);
+  if(e.target.id==='dr'||e.target.id==='dc'){DRYOV.tid=S.dry.tid;DRYOV.ratio=$('#dr').value;DRYOV.cat=$('#dc').value;const st=S.dry.step;renderBoard();$('#dockhost').querySelector('#dsl')&&narr()}
+});
+$('#dockhost').addEventListener('change',e=>{if(e.target.id==='dt'){DRYOV={};nav({dry:{tid:e.target.value,step:0}},true)}});
+/* ===== yaml (what saving would write; the mock emits only this shape) ===== */
+function ys(v){if(typeof v==='number'||typeof v==='boolean')return String(v);if(v===null||v===undefined)return 'null';const s=String(v);if(s==='')return '""';
+  if(/^\$\{vars\.[\w-]+\}$/.test(s))return s;
+  if(/^[A-Za-z_][A-Za-z0-9_.\-]*$/.test(s)&&!/^(true|false|null|yes|no|on|off|~)$/i.test(s))return s;if(s.includes("'")||s.includes('\n'))return JSON.stringify(s);return "'"+s+"'"}
+function emit(v,ind){
+  const sp=' '.repeat(ind),out=[];
+  if(Array.isArray(v)){v.forEach(it=>{if(it&&typeof it==='object'){const l=emit(it,ind+2);l[0]=sp+'- '+l[0].slice(ind+2);out.push(...l)}else out.push(sp+'- '+ys(it))});return out}
+  for(const [k,x] of Object.entries(v)){if(x===undefined)continue;
+    if(Array.isArray(x)&&x.every(i=>i===null||typeof i!=='object'))out.push(sp+k+': ['+x.map(ys).join(', ')+']');
+    else if(x&&typeof x==='object'){if(Object.keys(x).length){out.push(sp+k+':');out.push(...emit(x,ind+2))}else out.push(sp+k+': {}')}
+    else out.push(sp+k+': '+ys(x))}
+  return out;
+}
+const ruleObj=r=>({id:r.id,meta:r.description?{description:r.description}:undefined,enabled:r.enabled?undefined:false,context:r.context.length===1?r.context[0]:r.context.length?r.context:undefined,stop_on_match:r.stop_on_match?true:undefined,conditions:r.conditions,actions:r.actions});
+const ruleYaml=r=>emit([ruleObj(r)],0).join('\n');
+
+/* ===== checks (the real editor asks POST /api/rules/validate) ===== */
+function checkRule(r){
+  const out=[];
+  const leaf=(l,w)=>{
+    if(l.$ref){const nm=refKey(l.$ref);if(!(REFS.conditions||{})[nm])out.push({w,m:`Unknown shared condition ${l.$ref}`});return}
+    if(l.field===undefined){gate(l,w);return}
+    const t=FT[l.field];if(!t){out.push({w,m:`Unknown field ${l.field||'(empty)'}`});return}
+    if(!OPS[t].includes(l.operator)){out.push({w,m:`${flabel(l.field)} cannot be tested with “${OPL[l.operator]||l.operator}”`});return}
+    const v=resolveVal(l.value),list=l.operator==='in'||l.operator==='not_in';
+    if(list){if(!Array.isArray(v)||!v.length)out.push({w,m:'Give at least one value, separated by commas'});return}
+    if(v===''||v===undefined||v===null){if(!(t==='str'&&(l.operator==='=='||l.operator==='!=')))out.push({w,m:'A value is required'});return}
+    if(l.operator==='matches'){try{new RegExp(String(v).replace(/^\(\?i\)/,''))}catch(x){out.push({w,m:'Regex does not compile'})}}
+    else if(l.operator==='larger_than'||l.operator==='smaller_than'){if(isNaN(sizeOf(v)))out.push({w,m:'Use a size such as 10GB'})}
+    else if(t==='time'){if(isNaN(ageOf(v)))out.push({w,m:'Use an age such as 30 days'})}
+    else if((t==='num'||t==='size')&&isNaN(+v))out.push({w,m:'Expected a number'});
+  };
+  const gate=(g,p)=>['all','any','none'].forEach(k=>(g[k]||[]).forEach((c,i)=>leaf(c,(p?p+'.':'')+k+'.'+i)));
+  gate(r.conditions,'');
+  r.actions.forEach((a,i)=>{const w='a:'+i;if(a.$ref){if(!REFS.actions[refKey(a.$ref)])out.push({w,m:`Unknown shared actions ${a.$ref}`});return}const d=ACT[a.type];if(!d){out.push({w,m:`Unknown action ${a.type}`});return}
+    d.p.forEach(p=>{const v=(a.params||{})[p.n];if(p.k==='list'&&(!Array.isArray(v)||!v.length))out.push({w,m:`${d.l}: give at least one tag`});if(p.k==='int'&&!Number.isInteger(v))out.push({w,m:`${d.l}: ${p.n} must be a whole number`});if(p.k==='enum'&&!p.o.includes(v))out.push({w,m:`${d.l}: choose a service`});if(p.k==='str'&&!v)out.push({w,m:`${d.l}: ${p.n} is required`})})});
+  if(!r.actions.length)out.push({w:'a',m:'A rule needs at least one action'});
+  return out;
+}
+
+/* ===== sheets ===== */
+const sheet=$('#sheet');let lastFocus=null;
+const setHead=(eb,title)=>{$('#sh-eb').textContent=eb;$('#sh-title').textContent=title};
+const foot=h=>{const f=$('#sh-foot');f.hidden=h===null;f.innerHTML=h||''};
+const body=$('#sh-body');
+function closeSheet(){nav({route:{k:'home'}})}
+$('#sh-x').onclick=closeSheet;
+function renderSheet(prev){
+  const r=S.route,open=r.k!=='home';
+  if(open&&sheet.hidden&&document.activeElement&&document.activeElement!==document.body)lastFocus=document.activeElement;
+  sheet.hidden=!open;document.body.classList.toggle('sheeted',open);
+  if(!open){if(prev&&prev.k!=='home'){const f=lastFocus&&document.contains(lastFocus)?lastFocus:null;f&&f.focus&&f.focus();lastFocus=null}return}
+  const same=!prev||(prev.k===r.k&&prev.id===r.id&&prev.name===r.name&&prev.kind===r.kind&&prev.d===r.d),keep=same?body.scrollTop:0;
+  ({rule:ruleSheet,ref:refSheet,day:daySheet,job:jobSheet,changes:changesSheet})[r.k]();
+  body.scrollTop=keep;
+  if(prev&&!same)$('#sh-title').focus({preventScroll:true});
+}
+const lanePos=(id,k)=>{const rr=laneRules(k);return {p:rr.findIndex(x=>x.id===id)+1,n:rr.length}};
+function usedBy(kind,name){
+  const target=kind+'.'+name,has=(n,k)=>{if(!n||typeof n!=='object')return false;if(n.$ref){if(n.$ref===target)return true;const b=n.$ref.startsWith('conditions.')?REFS.conditions[refKey(n.$ref)]:REFS.actions[refKey(n.$ref)];return b?has(b,k):false}return Object.values(n).some(v=>Array.isArray(v)?v.some(x=>has(x,k)):has(v,k))};
+  const refs=[];for(const k of ['conditions','actions'])for(const nm in REFS[k])if(k+'.'+nm!==target&&has(REFS[k][nm]))refs.push(k+'.'+nm);
+  return{rules:MODEL.rules.filter(r=>has(r.conditions)||has(r.actions)),refs};
+}
+function refSheet(){
+  const {kind,name}=S.route,b=REFS[kind][name];
+  setHead('Shared '+kind,name);
+  if(!b){body.innerHTML='<p class="plain">No such block in refs.</p>';foot(null);return}
+  const u=usedBy(kind,name),md=(REFS.meta[kind]||{})[name];
+  body.innerHTML=`<p class="plain">${esc(md?md.description:'')}</p><h3 class="sec">refs.${kind}.${esc(name)}</h3><pre class="yaml">${esc(emit(kind==='actions'?b:{[name]:b},0).join('\n'))}</pre>
+  <h3 class="sec" style="margin-top:14px">Used by ${u.rules.length} rule${u.rules.length===1?'':'s'}${u.refs.length?' and '+u.refs.length+' other ref'+(u.refs.length>1?'s':''):''}</h3>
+  <div class="runs">${u.rules.map(r=>`<div class="rr"><div><a class="mono" href="#/rule/${encodeURIComponent(r.id)}">${esc(r.id)}</a><small>${lanesFor(r).filter(k=>k!==NOCTX).map(k=>{const p=lanePos(r.id,k);return esc(k)+' '+p.p+'/'+p.n}).join(' · ')}</small></div><span class="fno">#${fileNo(r.id)}</span></div>`).join('')||'<div class="rr">No rule uses it.</div>'}${u.refs.map(x=>`<div class="rr"><div><a class="mono" href="${refHref(x)}">${esc(x)}</a><small>another ref</small></div></div>`).join('')}</div>
+  <p class="plain">Editing a block changes every rule above, in every lane they run in. Blocks are edited in the YAML editor (the vendored Ace); this panel is read-only. In a rule, a <span class="mono">$ref</span> stands alone: nothing can be written beside it (design record 0006).</p>`;
+  foot(null);
+}
+function daySheet(){
+  const d=S.route.d,x=D[d];setHead('Day',dlab(d)+' '+dt(d).getUTCFullYear());
+  const mx=Math.max(1,...CTXS.map((k,i)=>BASE_IDS.reduce((s,id)=>s+(RM[id][k]?RM[id][k][d]:0),0)));
+  const rows=CTXS.map((k,i)=>{const m=BASE_IDS.reduce((s,id)=>s+(RM[id][k]?RM[id][k][d]:0),0);return `<div class="lb2"><a href="${build({route:{k:'home'},lane:k})}">${esc(k)}</a><span class="bar"><i style="width:${100*m/mx}%"></i></span><b title="${x.cn[i]} runs, ${x.cf[i]} failed">${fmt(m)}</b></div>`}).join('');
+  const top=BASE_IDS.map(id=>({id,m:CTXS.reduce((s,k)=>s+(RM[id][k]?RM[id][k][d]:0),0)})).filter(o=>o.m).sort((a,b)=>b.m-a.m).slice(0,6);
+  const fj=failedJobs(d);
+  body.innerHTML=`<p class="plain">${dayLine(d)}</p><h3 class="sec">Rule matches by lane that day</h3><div class="lbars">${rows}</div>
+  <h3 class="sec">Busiest rules</h3><ul class="jl">${top.map(o=>`<li><a href="#/rule/${encodeURIComponent(o.id)}"><span>${esc(o.id)}</span><span style="margin-left:auto">${fmt(o.m)}</span></a></li>`).join('')||'<li>None.</li>'}</ul>
+  <h3 class="sec">Debug: failed jobs${x.f>5?' (first 5 of '+x.f+')':''}</h3>${fj.length?`<ul class="jl">${fj.map(j=>`<li><a href="#/job/${ISO[d]}/${j.n}"><span>${j.at}</span><span>${esc(j.ctx)}</span><span style="margin-left:auto">${esc(j.err.split(':')[0])}</span></a></li>`).join('')}</ul>`:'<p class="plain">No failed jobs.</p>'}
+  <p class="plain" style="font-size:12.5px">Individual jobs are only reachable here, as a debug aid. The lanes above the fold are the primary view.</p>`;
+  foot(`<button class="btn sm" data-scope="${d}">Scope the lanes to this day</button>`);
+}
+function jobSheet(){
+  const {d,n}=S.route,j=failedJobs(d)[n];setHead('Debug: failed job',j?j.id:'unknown');
+  body.innerHTML=j?`<dl class="kv"><dt>context</dt><dd class="mono">${esc(j.ctx)}</dd><dt>started</dt><dd class="mono">${ISO[d]} ${j.at} UTC</dd><dt>status</dt><dd><span class="bdg bad">failed</span></dd><dt>duration</dt><dd class="mono">${j.dur} s</dd><dt>error</dt><dd class="mono">${esc(j.err)}</dd></dl><p class="plain" style="font-size:12.5px">Mock record. The real inspector would read the job row, which the queue deletes after queue.cleanup_after (7 days by default).</p>`:'<p class="plain">Not found.</p>';
+  foot(`<a class="btn sm" href="#/day/${ISO[d]}">Back to the day</a>`);
+}
+function changesSheet(){
+  const s=diffSummary();setHead('Before saving','What moved');
+  const pos=id=>s.a.indexOf(id)+1,np=id=>s.b.indexOf(id)+1;
+  const same=s.b.filter(id=>pos(id)&&pos(id)===np(id)&&!s.mv.has(id)).length;
+  const rows=s.b.map((id,i)=>{const o=pos(id),mv=s.mv.has(id),dl=o?np(id)-o:0;if(o&&!dl&&!mv)return '';return `<div class="dr ${mv?'mv':''}"><span class="fno">${o?'#'+o+' → #'+np(id):'new'}</span><span class="mono">${esc(id)}</span><span class="a">${mv?'moved '+(dl>0?'down '+dl:'up '+-dl)+' <span class="sr">in the file</span>':o&&dl?'shifted '+(dl>0?'+':'')+dl:o?'':'added'}</span></div>`}).join('');
+  const lanes=LANES.map(l=>{const a=lanesOf(SAVED.rules)[l.k],b=lanesOf(MODEL.rules)[l.k];if(JSON.stringify(a)===JSON.stringify(b))return '';const mv=movedSet(a,b),d0=deadCount(l.k,SAVED.rules),d1=deadCount(l.k,MODEL.rules);
+    return `<h4 class="mono" style="margin:10px 0 2px">${esc(l.k)}${d1>d0?' <span class="bdg warn">+'+(d1-d0)+' unreachable</span>':d1<d0?' <span class="bdg ok">'+(d0-d1)+' reachable again</span>':''}</h4><div class="lcols"><ol aria-label="Before">${a.map(i=>`<li class="${mv.has(i)?'mv':''}">${esc(i)}</li>`).join('')}</ol><ol aria-label="After">${b.map(i=>`<li class="${mv.has(i)?'mv':''}">${esc(i)}</li>`).join('')}</ol></div>`}).join('');
+  body.innerHTML=!dirty()?'<p class="plain">The file on screen is the saved file. Move a rule, or edit a sentence, and it is listed here before anything is written.</p>':`
+  <p class="plain">${s.mv.size?`<b>${s.mv.size}</b> rule${s.mv.size>1?'s':''} moved (${[...s.mv].map(i=>'<span class="mono">'+esc(i)+'</span>').join(', ')}). Rules between them only shifted.`:'No rule changed place.'} ${s.edit.length?`<b>${s.edit.length}</b> edited: ${s.edit.map(i=>'<span class="mono">'+esc(i)+'</span>').join(', ')}.`:''} ${s.added.length?`Added: ${s.added.map(i=>'<span class="mono">'+esc(i)+'</span>').join(', ')}.`:''}</p>
+  <h3 class="sec">rules.yml order, before to after</h3><div class="dif">${rows}</div><p class="plain" style="font-size:12.5px">${same} other rule${same===1?"":"s"} kept their place.</p>
+  ${lanes?`<h3 class="sec">Lane by lane (bold: moved)</h3>${lanes}`:''}
+  ${s.edit.length?`<h3 class="sec" style="margin-top:12px">Edited</h3>${s.edit.map(i=>`<p class="plain"><span class="mono">${esc(i)}</span><br><span style="text-decoration:line-through;color:var(--ink3)">${esc(plain(ruleById(i,SAVED.rules)))}</span><br>${esc(plain(ruleById(i)))}</p>`).join('')}`:''}
+  <p class="plain" style="font-size:12.5px">Saving a reorder splices whole rule blocks (with the comments above them) in rules.yml, then the server validates the file. Counts for a rule stay with its id; a moved rule keeps its history, a split rule starts one.</p>`;
+  foot(`<button class="btn primary" id="do-save" ${dirty()?'':'disabled'}>Save order and edits</button><button class="btn" id="do-rev" ${dirty()?'':'disabled'}>Revert all</button><span class="sp"></span><button class="btn sm" id="do-undo" ${HI>0?'':'disabled'}>Undo last</button>`);
+  $('#do-save').onclick=save;$('#do-rev').onclick=revertAll;$('#do-undo').onclick=undo;
+}
+
+/* ===== rule sheet: runs-in, sentence builder, flow (read-only), yaml ===== */
+const curRule=()=>ruleById(S.route.id);
+const defLeaf=()=>L('info.name','contains','');
+function nodeAt(rule,path){let c=rule.conditions;if(path==='')return c;for(const p of path.split('.'))c=c[p];return c}
+const dotJoin=(p,k)=>p?p+'.'+k:k;
+const fopts=sel=>{const g={};FIELDS.forEach(([k])=>(g[k.split('.')[0]]=g[k.split('.')[0]]||[]).push(k));return Object.entries(g).map(([n,ks])=>`<optgroup label="${n}">${ks.map(k=>`<option value="${k}" ${k===sel?'selected':''}>${esc(flabel(k))}</option>`).join('')}</optgroup>`).join('')+(FT[sel]?'':`<option value="${esc(sel)}" selected>${esc(sel||'choose a field')}</option>`)};
+const vw=v=>Math.min(46,Math.max(8,String(valTxt(v)).length+4))+'ch';
+const GL={all:'all of these',any:'any of these',none:'none of these (unless)'};
+function leafRow(l,path,bad){
+  const rm=`<button class="rm" data-rm="${path}" aria-label="Remove this condition">&times;</button>`;
+  if(l.$ref)return `<div class="cond"><span class="reflock" title="A $ref stands alone: nothing can be written beside it. Edit the block under refs.">${refChip(l.$ref)}<button class="mini" data-inline="${path}" title="Replace the reference by a copy of the block, which you can then edit">Inline a copy</button></span>${rm}</div>`;
+  const t=FT[l.field]||'str',ops=OPS[t],id='c.'+path;
+  return `<div class="cond ${bad?'bad':''}"><select class="tk f" data-e="field" data-p="${path}" data-fid="${id}.f" aria-label="Field">${fopts(l.field)}</select><select class="tk o" data-e="operator" data-p="${path}" data-fid="${id}.o" aria-label="Operator">${ops.map(o=>`<option value="${o}" ${o===l.operator?'selected':''}>${OPL[o]}</option>`).join('')}${ops.includes(l.operator)?'':`<option selected>${esc(l.operator)}</option>`}</select><input class="tk ${bad?'bad':''}" data-e="value" data-p="${path}" data-fid="${id}.v" value="${esc(valTxt(l.value))}" style="width:${vw(l.value)}" aria-label="Value" placeholder="${l.operator==='in'||l.operator==='not_in'?'a, b, c':'value'}" spellcheck="false">${rm}</div>`;
+}
+function gateUI(group,path,bads,depth){
+  const keys=['all','any','none'].filter(g=>Array.isArray(group[g])),missing=['all','any','none'].filter(g=>!keys.includes(g));
+  let h='';
+  keys.forEach(g=>{
+    const items=group[g];
+    h+=`<div class="grp ${g}"><div class="gl2"><select data-e="gate" data-p="${path}" data-g="${g}" aria-label="Kind of this group">${['all','any','none'].map(o=>`<option value="${o}" ${o===g?'selected':''} ${o!==g&&keys.includes(o)?'disabled':''}>${GL[o]}</option>`).join('')}</select>${depth?`<button class="rm" data-rmgrp="${path}" data-g="${g}" aria-label="Remove this group">&times;</button>`:''}</div>`+
+    items.map((n,i)=>{const p=dotJoin(dotJoin(path,g),i);
+      if(n.$ref||n.field!==undefined)return leafRow(n,p,bads.has(p));
+      return `<div class="grp ${Object.keys(n)[0]||''}" style="border-left-style:solid"><div class="gl2"><span>nested group</span><button class="rm" data-rm="${p}" aria-label="Remove this nested group">&times;</button></div>${gateUI(n,p,bads,depth+1)}</div>`}).join('')+
+    `<div class="cond"><button class="add" data-add="${dotJoin(path,g)}">+ condition</button><button class="add" data-addgrp="${dotJoin(path,g)}">+ group</button><select class="add" data-e="addref" data-p="${dotJoin(path,g)}" aria-label="Add a shared condition"><option value="">+ shared ($ref)</option>${Object.keys(REFS.conditions).map(n=>`<option>${esc(n)}</option>`).join('')}</select></div></div>`;
+  });
+  if(missing.length&&depth<2)h+=`<div class="cond">${missing.map(g=>`<button class="add" data-addgate="${path}" data-g="${g}">+ ${g==='all'?'all of':g==='any'?'any of':'none of (unless)'} group</button>`).join('')}</div>`;
+  return h;
+}
+function actRow(a,i,n,bad){
+  const ctl=`<button class="mini" data-mva="-1" data-i="${i}" aria-label="Move this action up" ${i?'':'disabled'}>&uarr;</button><button class="mini" data-mva="1" data-i="${i}" aria-label="Move this action down" ${i<n-1?'':'disabled'}>&darr;</button><button class="rm" data-rma="${i}" aria-label="Remove this action">&times;</button>`;
+  if(a.$ref)return `<div class="cond"><span class="reflock" title="A $ref stands alone: write further actions as separate items.">${refChip(a.$ref)}<button class="mini" data-inlinea="${i}">Inline a copy</button></span>${ctl}</div>`;
+  const d=ACT[a.type];let s=`<div class="cond ${bad?'bad':''}"><select class="tk" data-e="atype" data-i="${i}" data-fid="a.${i}.t" aria-label="Action">${Object.keys(ACT).map(k=>`<option value="${k}" ${k===a.type?'selected':''}>${esc(ACT[k].l)}</option>`).join('')}${d?'':`<option selected>${esc(a.type)}</option>`}</select>`;
+  if(d)d.p.forEach(p=>{const v=(a.params||{})[p.n],fid=`a.${i}.${p.n}`;
+    if(p.k==='bool')s+=`<select class="tk o" data-e="ap" data-i="${i}" data-pn="${p.n}" data-fid="${fid}" aria-label="${p.n}"><option value="true" ${v?'selected':''}>${p.t[0]}</option><option value="false" ${v?'':'selected'}>${p.t[1]}</option></select>`;
+    else if(p.k==='enum')s+=`<select class="tk" data-e="ap" data-i="${i}" data-pn="${p.n}" data-fid="${fid}" aria-label="${p.n}">${v?'':'<option value="" selected>choose</option>'}${p.o.map(o=>`<option ${o===v?'selected':''}>${o}</option>`).join('')}</select>`;
+    else s+=`<input class="tk" data-e="ap" data-i="${i}" data-pn="${p.n}" data-fid="${fid}" value="${esc(valTxt(v===undefined?'':v))}" placeholder="${p.ph||''}" style="width:${p.n==='message'?'24ch':vw(v===undefined?'':v)}" aria-label="${p.n}" spellcheck="false">`});
+  return s+ctl+'</div>';
+}
+function runsIn(r){
+  const ls=lanesFor(r).filter(k=>k!==NOCTX||r.context.length===0);
+  return `<div class="runs"><h4>${r.context.length?'Runs in '+r.context.length+' lane'+(r.context.length>1?'s':''):'No context: runs in every lane'}. File position #${fileNo(r.id)} of ${MODEL.rules.length}</h4>`+ls.map(k=>{const p=lanePos(r.id,k),en=laneRules(k).filter(x=>x.enabled).findIndex(x=>x.id===r.id)+1,sh=shadowOf(k)[r.id];
+    return `<div class="rr"><div><a class="mono" href="${build({lane:k})}" data-golane2="${esc(k)}">${esc(k)}</a><small>${r.enabled?'step '+en+' of '+laneRules(k).filter(x=>x.enabled).length:'paused'}${sh&&sh.full?' · unreachable behind '+esc(sh.full):sh&&sh.after.length?' · after '+sh.after.length+' stop'+(sh.after.length>1?'s':''):''}</small></div><span class="mvs"><button class="mini" data-smv="-1" data-k="${esc(k)}" aria-label="Move up in ${esc(k)}" ${p.p>1?'':'disabled'}>&uarr;</button><button class="mini" data-smv="1" data-k="${esc(k)}" aria-label="Move down in ${esc(k)}" ${p.p<p.n?'':'disabled'}>&darr;</button></span></div>`}).join('')+`</div>`;
+}
+function ruleChecks(r){const c=checkRule(r);return c.length?c.map(x=>`<span class="bd">✕ ${esc(x.m)}</span>`).join(''):'<span class="ok">✓ Valid. The server would still validate it (POST /api/rules/validate).</span>'}
+function ruleSheet(){
+  const r=curRule(),tab=S.route.tab;
+  if(!r){setHead('Rule',S.route.id);body.innerHTML='<p class="plain">This rule is not in the file (any more).</p>';foot(null);return}
+  setHead('Rule',r.id);
+  const tabs=`<div class="stabs" role="tablist" aria-label="Views of this rule">${[['s','Sentence'],['f','Flow'],['y','YAML']].map(([k,l])=>`<button role="tab" data-tab="${k}" aria-selected="${tab===k}">${l}</button>`).join('')}</div>`;
+  let h=tabs;
+  if(tab==='s'){
+    const bads=new Set(checkRule(r).map(c=>c.w)),free=CTXS.filter(c=>!r.context.includes(c));
+    const ctxs=r.context.map(c=>`<span class="ch v">${esc(c)} <button class="rm" data-rmctx="${esc(c)}" aria-label="Remove context ${esc(c)}" style="width:18px;height:18px;min-width:18px;font-size:14px">&times;</button></span>`).join(' ');
+    h+=`<input class="dsc" data-e="desc" value="${esc(r.description||'')}" aria-label="Description" placeholder="Describe the rule"><p class="plain" id="plainsent">${esc(plain(r))}</p>
+    <div class="meta"><label class="sw"><input type="checkbox" data-e="enabled" ${r.enabled?'checked':''}><i></i>${r.enabled?'Enabled':'Paused'}</label><label class="sw"><input type="checkbox" data-e="stop" ${r.stop_on_match?'checked':''}><i></i>Stop on match</label></div>
+    <div id="runsin">${runsIn(r)}</div>
+    <div class="es"><span class="kw">when</span><div class="cond">${ctxs||'<span class="ch o">any context</span>'}<select class="tk o" data-e="addctx" aria-label="Add a context"><option value="">+ context</option>${free.map(c=>`<option>${c}</option>`).join('')}</select></div>
+    <span class="kw">if</span><div id="gates">${gateUI(r.conditions,'',bads,0)||'<div class="grp"><span class="gl2">anything: the rule matches every torrent</span></div>'}</div>
+    <span class="kw">then</span><div class="grp" id="acts">${r.actions.map((a,i)=>actRow(a,i,r.actions.length,bads.has('a:'+i))).join('')}<div class="cond"><button class="add" data-addact>+ action</button><select class="add" data-e="addrefa" aria-label="Add shared actions"><option value="">+ shared actions ($ref)</option>${Object.keys(REFS.actions).map(n=>`<option>${esc(n)}</option>`).join('')}</select></div></div></div>
+    <div class="chk" id="rchk" aria-live="polite">${ruleChecks(r)}</div>`;
+  }else if(tab==='f'){
+    h+=`<p class="plain">Read-only: the same rule drawn as a flow. Edit it in the Sentence tab. Counts are for ${S.sel?esc(rangeLab(...S.sel)):'the whole year'}.</p>${flowHTML(r)}`;
+  }else h+=`<p class="plain">What saving writes for this rule (the rest of the file keeps its comments).</p><pre class="yaml">${esc(ruleYaml(r))}</pre><p class="plain">Position in rules.yml: ${fileNo(r.id)} of ${MODEL.rules.length}. Whole-file editing stays in the Ace editor.</p>`;
+  body.innerHTML=h;
+  foot(`<span class="plain" style="margin:0">${dirty()?'Unsaved changes.':'Matches the saved file.'}</span><span class="sp"></span><a class="btn sm" href="#/changes">Review changes</a>`);
+}
+$('#sh-foot').addEventListener('click',e=>{const b=e.target.closest('[data-scope]');if(b){const d=+b.dataset.scope;selectRange(d,d);toast('Lanes now count matches on '+dlab(d))}});
+
+/* flow: derived, never stored; read-only */
+function gateHTML(group,path,res){
+  const keys=gKeys(group);return keys.map(g=>`<div class="gate ${g}"><div class="gh2">${g==='all'?'all of':g==='any'?'any of':'none of'}<span>${g==='all'?'every item true':g==='any'?'at least one true':'no item true'}</span></div><div class="gb">${group[g].map((n,i)=>{const p=dotJoin(dotJoin(path,g),i),pass=res?res[p]:undefined,cls=pass===undefined?'':pass?'pass':'fail',mk=pass===undefined?'':`<span class="mk ${pass?'pass':'fail'}" aria-hidden="true">${pass?'✓':'✕'}</span><span class="sr">${pass?'true':'false'}</span>`;
+    if(n.$ref){const b=REFS.conditions[refKey(n.$ref)];return `<div class="gl ${cls}">${mk}${refChip(n.$ref)}${b?`<details class="exp"><summary>what it resolves to</summary>${gateHTML(b.field!==undefined?{all:[b]}:b,'',null)}</details>`:'<span class="err">missing</span>'}</div>`}
+    if(n.field!==undefined)return `<div class="gl ${cls}">${mk}${leafChips(n)}</div>`;
+    return `<div class="gl ${cls}" style="display:block">${mk}${gateHTML(n,p,res)}</div>`}).join('')}</div></div>`).join('<div class="cn">and</div>')||'<div class="fn">No conditions: every torrent matches</div>';
+}
+function flowHTML(r){
+  const [a,b]=rg();let res=null;
+  if(SIM&&S.dry){const i=SIM.steps.findIndex(x=>x.id===r.id);if(i>=0&&i<S.dry.step&&SIM.steps[i].trace)res=SIM.steps[i].trace.res}
+  const vols=lanesFor(r).filter(k=>k!==NOCTX||r.context.length===0).map(k=>`${esc(k)} ${fmt(ruleVol(r.id,k,a,b))}`).join(' · ');
+  const acts=r.actions.map((x,i)=>`<li><b>${i+1}</b>${x.$ref?refChip(x.$ref)+`<details class="exp"><summary>what it resolves to</summary><ul class="acts">${expandActions([x]).map(y=>`<li>${actChips(y)}</li>`).join('')}</ul></details>`:actChips(x)}</li>`).join('');
+  return `<div class="flow"><div class="fn trig"><span class="t">When a job runs with context</span>${r.context.length?r.context.map(c=>`<span class="ch v">${esc(c)}</span>`).join(' '):'<span class="ch o">any context (every lane)</span>'}</div><div class="fa"></div>
+  <div class="fn ${res?(res.__ok?'pass':''):''}" style="padding:8px"><span class="t">For each torrent, if</span>${gateHTML(r.conditions,'',res)}</div>
+  <div class="fa"><span>matches in range: ${vols||'none'}</span></div>
+  <div class="fn match">MATCH</div><div class="fa"></div>
+  <div class="fn"><span class="t">Then, in this order</span><ul class="acts">${acts}</ul></div><div class="fa"></div>
+  <div class="fn end">${r.stop_on_match?'<b>Stop on match</b>: later rules in the lane skip this torrent':hasDelete(r)?'<b>Torrent deleted</b>: later rules skip it':'Carries on to the next rule in the lane'}</div></div>`;
+}
+
+/* sentence builder events */
+function touch(r,label){
+  const p=$('#plainsent');if(p)p.textContent=plain(r);const c=$('#rchk');if(c)c.innerHTML=ruleChecks(r);const ri=$('#runsin');if(ri)ri.innerHTML=runsIn(r);
+  edited(label||'Edited '+r.id);renderLede();renderBoard();renderDock();renderChrome();
+  const f=$('#sh-foot span.plain');if(f)f.textContent='Unsaved changes.';
+}
+function reEdit(r,fid,label){
+  const bads=new Set(checkRule(r).map(c=>c.w));$('#gates').innerHTML=gateUI(r.conditions,'',bads,0)||'<div class="grp"><span class="gl2">anything: the rule matches every torrent</span></div>';
+  const ag=$('#acts');if(ag)ag.innerHTML=r.actions.map((a,i)=>actRow(a,i,r.actions.length,bads.has('a:'+i))).join('')+`<div class="cond"><button class="add" data-addact>+ action</button><select class="add" data-e="addrefa" aria-label="Add shared actions"><option value="">+ shared actions ($ref)</option>${Object.keys(REFS.actions).map(n=>`<option>${esc(n)}</option>`).join('')}</select></div>`;
+  if(fid){const e=$(`[data-fid="${fid}"]`,body);e&&e.focus()}
+  touch(r,label);
+}
+function parseVal(l,txt){const op=l.operator,t=FT[l.field]||'str';if(op==='in'||op==='not_in')return txt.split(',').map(s=>s.trim()).filter(Boolean);if(t==='bool')return txt==='true'?true:txt==='false'?false:txt;if((t==='num'||t==='size')&&op!=='larger_than'&&op!=='smaller_than'&&/^-?\d+(\.\d+)?$/.test(txt.trim()))return Number(txt);return txt}
+body.addEventListener('input',e=>{
+  const r=curRule(),t=e.target;if(!r||!t.dataset.e)return;
+  if(t.dataset.e==='desc'){r.description=t.value;touch(r)}
+  else if(t.dataset.e==='value'){const l=nodeAt(r,t.dataset.p);l.value=parseVal(l,t.value);t.style.width=vw(t.value);touch(r)}
+  else if(t.dataset.e==='ap'&&t.tagName==='INPUT'){const a=r.actions[+t.dataset.i],p=ACT[a.type].p.find(x=>x.n===t.dataset.pn);a.params=a.params||{};a.params[p.n]=p.k==='list'?t.value.split(',').map(s=>s.trim()).filter(Boolean):p.k==='int'?(/^-?\d+$/.test(t.value.trim())?Number(t.value):t.value):t.value;t.style.width=p.n==='message'?'24ch':vw(t.value);touch(r)}
+});
+body.addEventListener('change',e=>{
+  const r=curRule(),t=e.target;if(!r||!t.dataset.e)return;const k=t.dataset.e;
+  if(k==='field'){const l=nodeAt(r,t.dataset.p);l.field=t.value;const ops=OPS[FT[l.field]||'str'];if(!ops.includes(l.operator))l.operator=ops[0];l.value=parseVal(l,valTxt(l.value));reEdit(r,t.dataset.fid)}
+  else if(k==='operator'){const l=nodeAt(r,t.dataset.p);l.operator=t.value;l.value=parseVal(l,valTxt(l.value));reEdit(r,t.dataset.fid)}
+  else if(k==='gate'){const grp=nodeAt(r,t.dataset.p),from=t.dataset.g,to=t.value;if(from===to)return;const items=grp[from];delete grp[from];grp[to]=items;const ord={};['all','any','none'].forEach(g=>{if(grp[g]){ord[g]=grp[g];delete grp[g]}});Object.assign(grp,ord);reEdit(r,null,`Changed a group to ${to} in ${r.id}`)}
+  else if(k==='addref'){if(t.value){const arr=nodeAt(r,t.dataset.p);arr.push({$ref:'conditions.'+t.value});reEdit(r,null,'Added shared condition to '+r.id)}}
+  else if(k==='addrefa'){if(t.value){r.actions.push({$ref:'actions.'+t.value});reEdit(r,null,'Added shared actions to '+r.id)}}
+  else if(k==='atype'){const i=+t.dataset.i;r.actions[i]={type:t.value};const d=ACT[t.value];if(d&&d.p.length){const pr={};d.p.forEach(p=>pr[p.n]=p.k==='bool'?false:p.k==='list'?[]:p.k==='int'?0:p.k==='enum'?p.o[0]:'');r.actions[i].params=pr}reEdit(r,t.dataset.fid)}
+  else if(k==='ap'&&t.tagName==='SELECT'){const a=r.actions[+t.dataset.i],p=ACT[a.type].p.find(x=>x.n===t.dataset.pn);a.params=a.params||{};a.params[p.n]=p.k==='bool'?t.value==='true':t.value;touch(r)}
+  else if(k==='addctx'){if(t.value){r.context.push(t.value);commit('Added context '+t.value+' to '+r.id);renderAll();renderSheet();const s=$('[data-e=addctx]');s&&s.focus()}}
+  else if(k==='stop'){r.stop_on_match=t.checked;commit((t.checked?'Stop on match on ':'Stop on match off for ')+r.id);renderAll();renderSheet()}
+  else if(k==='enabled'){r.enabled=t.checked;commit((t.checked?'Enabled ':'Paused ')+r.id);renderAll();renderSheet()}
+});
+body.addEventListener('click',e=>{
+  const t=e.target;let b;
+  if(b=t.closest('[data-tab]')){nav({route:{k:'rule',id:S.route.id,tab:b.dataset.tab}},true);return}
+  const r=curRule();
+  if(b=t.closest('[data-golane2]')){e.preventDefault();S.lane=b.dataset.golane2;nav({lane:S.lane},true);return}
+  if(b=t.closest('[data-smv]')){const k=b.dataset.k,p=lanePos(r.id,k).p-1;requestMove(r.id,k,p+ +b.dataset.smv);return}
+  if(!r||S.route.k!=='rule')return;
+  if(b=t.closest('[data-rmctx]')){r.context=r.context.filter(c=>c!==b.dataset.rmctx);commit('Removed context '+b.dataset.rmctx+' from '+r.id);renderAll();renderSheet();return}
+  if(b=t.closest('[data-add]')){nodeAt(r,b.dataset.add).push(defLeaf());reEdit(r,'c.'+dotJoin(b.dataset.add,nodeAt(r,b.dataset.add).length-1)+'.v','Added a condition to '+r.id)}
+  else if(b=t.closest('[data-addgrp]')){nodeAt(r,b.dataset.addgrp).push({any:[defLeaf()]});reEdit(r,null,'Added a nested group to '+r.id)}
+  else if(b=t.closest('[data-addgate]')){nodeAt(r,b.dataset.addgate)[b.dataset.g]=[defLeaf()];const grp=nodeAt(r,b.dataset.addgate),ord={};['all','any','none'].forEach(g=>{if(grp[g]){ord[g]=grp[g];delete grp[g]}});Object.assign(grp,ord);reEdit(r,null,'Added a '+b.dataset.g+' group to '+r.id)}
+  else if(b=t.closest('[data-addact]')){r.actions.push({type:'stop'});reEdit(r,`a.${r.actions.length-1}.t`,'Added an action to '+r.id)}
+  else if(b=t.closest('[data-rmgrp]')){const grp=nodeAt(r,b.dataset.rmgrp);delete grp[b.dataset.g];prune(r);reEdit(r,null,'Removed a group from '+r.id)}
+  else if(b=t.closest('[data-rm]')){const parts=b.dataset.rm.split('.'),i=+parts.pop(),g=parts.pop(),grp=nodeAt(r,parts.join('.'));grp[g].splice(i,1);if(!grp[g].length)delete grp[g];prune(r);reEdit(r,null,'Removed a condition from '+r.id)}
+  else if(b=t.closest('[data-rma]')){r.actions.splice(+b.dataset.rma,1);reEdit(r,null,'Removed an action from '+r.id)}
+  else if(b=t.closest('[data-mva]')){const i=+b.dataset.i,j=i+ +b.dataset.mva;if(j>=0&&j<r.actions.length){[r.actions[i],r.actions[j]]=[r.actions[j],r.actions[i]];reEdit(r,null,'Reordered actions of '+r.id)}}
+  else if(b=t.closest('[data-inline]')){const parts=b.dataset.inline.split('.'),i=+parts.pop(),g=parts.pop(),grp=nodeAt(r,parts.join('.')),ref=grp[g][i],blk=clone(REFS.conditions[refKey(ref.$ref)]);grp[g][i]=blk.field!==undefined?blk:blk;reEdit(r,null,'Inlined '+ref.$ref+' into '+r.id);toast('Inlined a copy of '+ref.$ref+'. This rule no longer follows changes to the shared block.')}
+  else if(b=t.closest('[data-inlinea]')){const i=+b.dataset.inlinea,ref=r.actions[i];r.actions.splice(i,1,...clone(REFS.actions[refKey(ref.$ref)]));reEdit(r,null,'Inlined '+ref.$ref+' into '+r.id)}
+});
+function prune(r){const f=g=>{for(const k of ['all','any','none'])if(g[k]){g[k].forEach(c=>{if(c.field===undefined&&!c.$ref){f(c)}});g[k]=g[k].filter(c=>c.field!==undefined||c.$ref||gKeys(c).length);if(!g[k].length)delete g[k]}};f(r.conditions)}
+
+/* ===== render everything ===== */
+function renderAll(){renderLede();renderControls();renderHeat();renderReadout();renderFacts();renderBoard();renderDock();renderChrome()}
+/* ===== palette: Ctrl-K is the main navigation (rules, lanes, refs, dates, commands) ===== */
+const pal=$('#pal'),pin=$('#pin'),pl=$('#pl');let items=[],pi=0;
+function parseDate(q){
+  q=q.trim().toLowerCase();let m,d=null;
+  if(m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(q))return fromIso(q);
+  const mo=s=>MS.findIndex(x=>x.toLowerCase()===s.slice(0,3));
+  let day,mon;
+  if(m=/^(\d{1,2})\s*([a-z]{3,9})(?:\s+\d{4})?$/.exec(q)){day=+m[1];mon=mo(m[2])}
+  else if(m=/^([a-z]{3,9})\s*(\d{1,2})(?:\s+\d{4})?$/.exec(q)){day=+m[2];mon=mo(m[1])}
+  else if(q==='today')return TODAY;else if(q==='yesterday')return TODAY-1;
+  if(mon>=0&&day>=1&&day<=31&&mon!==undefined){for(let i=N-1;i>=0;i--)if(MON[i]===mon&&dt(i).getUTCDate()===day)return i}
+  return null;
+}
+function cmds(){
+  const c=[
+   {k:'cmd',t:'Undo',h:'Ctrl Z',f:undo},{k:'cmd',t:'Redo',h:'Ctrl Shift Z',f:redo},
+   {k:'cmd',t:'Review changes before saving',f:()=>nav({route:{k:'changes'}})},
+   {k:'cmd',t:'Save order and edits (mock)',f:save},{k:'cmd',t:'Revert all changes',f:revertAll},
+   {k:'cmd',t:'View: lanes',f:()=>nav({view:'lanes'},true)},{k:'cmd',t:'View: file order (the one list)',f:()=>nav({view:'file'},true)},
+   {k:'cmd',t:'Toggle light and dark',f:toggleTheme},
+   {k:'cmd',t:'Range: whole year',f:clearSel},{k:'cmd',t:'Range: last 30 days',f:()=>selectRange(N-30,N-1)},{k:'cmd',t:'Range: last 7 days',f:()=>selectRange(N-7,N-1)},{k:'cmd',t:'Range: the incident',f:()=>selectRange(INCW[0],INCW[1])},
+   ...MEAS.map((m,i)=>({k:'cmd',t:'Heatmap measure: '+MK[m].lab,h:'key '+(i+1),f:()=>nav({m},true)})),
+   {k:'cmd',t:'Debug: failed jobs on the selected day',f:()=>nav({route:{k:'day',d:S.sel?S.sel[0]:S.cur}})},
+   ...LANES.slice(0,6).map(l=>({k:'cmd',t:'Dry run lane '+l.k,f:()=>nav({dry:{tid:S.dry?S.dry.tid:'movie-new',step:0},lane:l.k},true)}))];
+  if(S.dry)c.push({k:'cmd',t:'Close the dry run',f:()=>nav({dry:null},true)});
+  return c;
+}
+function buildItems(q){
+  let raw=q.trim(),kind=null;const m=/^([rl$>])\s*(.*)$/.exec(raw);if(m&&(m[1]==='$'||m[1]==='>'||/^[rl]\s/.test(raw))){kind=m[1];raw=m[2]}
+  const low=raw.toLowerCase(),toks=low.split(/\s+/).filter(Boolean),out=[];
+  const sc=(txt)=>{const t=txt.toLowerCase();if(!toks.length)return 1;if(!toks.every(x=>t.includes(x)))return 0;return t.startsWith(toks[0])?3:(t.split(/[\s\-.]/).some(w=>w.startsWith(toks[0]))?2:1)};
+  const add=(o,s)=>{if(s)out.push(Object.assign(o,{s}))};
+  if(!kind||kind==='r')MODEL.rules.forEach(r=>add({k:'rule',t:r.id,sm:r.description||'',h:r.context.join(', ')||'any',f:()=>nav({route:{k:'rule',id:r.id,tab:'s'}})},sc(r.id+' '+(r.description||'')+' '+r.context.join(' '))));
+  if(!kind||kind==='l')LANES.forEach(l=>add({k:'lane',t:l.k,sm:l.kind,h:laneRules(l.k).length+' rules',f:()=>{S.lane=l.k;nav({lane:l.k,route:{k:'home'}},true);const el=$(`.lane[data-lane="${CSS.escape(l.k)}"]`);el&&el.scrollIntoView({block:'start',inline:'center'})}},sc(l.k+' lane '+l.kind)));
+  if(!kind||kind==='$'){for(const k of ['conditions','actions'])for(const n in REFS[k])add({k:'ref',t:'$ref '+k+'.'+n,sm:((REFS.meta[k]||{})[n]||{}).description||'',h:usedBy(k,n).rules.length+' rules',f:()=>nav({route:{k:'ref',kind:k,name:n}})},sc(k+'.'+n+' '+n+' ref'))}
+  if(!kind){const d=parseDate(raw);if(d!==null)out.unshift({k:'date',t:dlab(d)+' '+dt(d).getUTCFullYear(),sm:'open the day',h:D[d].n+' jobs',s:9,f:()=>{selectRange(d,d);nav({route:{k:'day',d}})}})}
+  if(!kind||kind==='>')cmds().forEach(c=>add(c,sc(c.t)));
+  out.sort((a,b)=>b.s-a.s);return out.slice(0,14);
+}
+function renderPal(){
+  items=buildItems(pin.value);pi=Math.min(pi,Math.max(0,items.length-1));
+  pl.innerHTML=items.length?items.map((o,i)=>`<li role="option" id="po${i}" aria-selected="${i===pi}" data-i="${i}"><span class="k">${o.k}</span><span class="t">${esc(o.t)}${o.sm?'<small>'+esc(o.sm)+'</small>':''}</span><span class="h">${esc(o.h||'')}</span></li>`).join(''):'<li role="option" aria-selected="false" style="display:block;color:var(--ink3)">Nothing matches. Try a rule id, a lane, a date such as 12 mar, or $ for refs.</li>';
+  pin.setAttribute('aria-activedescendant',items.length?'po'+pi:'');
+  const el=$('#po'+pi);el&&el.scrollIntoView({block:'nearest'});
+}
+function openPal(v){pin.value=v||'';pi=0;pal.showModal();renderPal();pin.focus()}
+function pick(i){const o=items[i];if(!o)return;pal.close();o.f()}
+pin.addEventListener('input',()=>{pi=0;renderPal()});
+pin.addEventListener('keydown',e=>{
+  if(e.key==='ArrowDown'){e.preventDefault();pi=(pi+1)%Math.max(1,items.length);renderPal()}
+  else if(e.key==='ArrowUp'){e.preventDefault();pi=(pi-1+items.length)%Math.max(1,items.length);renderPal()}
+  else if(e.key==='Enter'){e.preventDefault();pick(pi)}
+});
+pl.addEventListener('click',e=>{const li=e.target.closest('li[data-i]');if(li)pick(+li.dataset.i)});
+pal.addEventListener('click',e=>{if(e.target===pal)pal.close()});
+$('#jumpbtn').onclick=()=>openPal('');
+$('#dlgx').onclick=()=>$('#dlg').close();
+
+/* ===== theme and global keys ===== */
+function toggleTheme(){const cur=document.documentElement.dataset.theme||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'),n=cur==='dark'?'light':'dark';document.documentElement.dataset.theme=n;lsSet('qr8-theme',n)}
+$('#theme').onclick=toggleTheme;
+$('#undo').onclick=undo;$('#redo').onclick=redo;
+const typing=el=>el&&(el.isContentEditable||['INPUT','TEXTAREA','SELECT'].includes(el.tagName)&&el.type!=='checkbox'&&el.type!=='range'&&el.type!=='button');
+document.addEventListener('keydown',e=>{
+  if(document.querySelector('dialog[open]')&&!(pal.open&&e.key==='k'&&(e.ctrlKey||e.metaKey)))return;
+  const mod=e.ctrlKey||e.metaKey;
+  if(mod&&e.key.toLowerCase()==='k'){e.preventDefault();pal.open?pal.close():openPal('')}
+  else if(e.key==='/'&&!typing(e.target)&&!mod){e.preventDefault();openPal('')}
+  else if(mod&&!typing(e.target)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?redo():undo()}
+  else if(mod&&!typing(e.target)&&e.key.toLowerCase()==='y'){e.preventDefault();redo()}
+  else if(mod&&e.key.toLowerCase()==='s'){e.preventDefault();if(dirty())save()}
+  else if(e.key==='Escape'&&!typing(e.target)&&S.route.k!=='home'&&!dr){closeSheet()}
+  else if(e.key==='Escape'&&e.target===hm&&S.sel){}
+});
+addEventListener('beforeunload',e=>{if(dirty()){e.preventDefault();e.returnValue=''}});
+addEventListener('resize',()=>{});
+
+/* ===== boot ===== */
+parseHash();
+if(!location.hash)history.replaceState(null,'',location.pathname+location.search+'#/');
+renderAll();renderSheet({k:'home'});
+{const w=$('.hmwrap');w.scrollLeft=w.scrollWidth}
+</script>
+</body>
+</html>
