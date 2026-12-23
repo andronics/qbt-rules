@@ -123,9 +123,10 @@ when the database holds no rules, 2 when its schema is newer than this version k
 
 Replace every rule and ref in the state database (state.path) with a rules.yml.
 
-One new revision, which keeps the file's text; the running server picks it up on its next
-job. A file that fails validation (as `qbt-rules validate` checks it) changes nothing and
-exits 2, as does a database with a newer schema than this version knows.
+One new revision, which keeps the file's text. The server does not read the state database
+yet: it still runs rules.yml until a later release switches it over (record 0009). A file
+that fails validation (as `qbt-rules validate` checks it) changes nothing and exits 2, as
+does a database with a newer schema than this version knows.
 
 | Argument | Description |
 |---|---|

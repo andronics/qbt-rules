@@ -341,8 +341,8 @@ def export_rules(
     cfg = _load(config)
     db = StateDB(cfg.state_path)
     try:
-        db.check_schema()
-        revision, raw = db.load_with_revision() if db.path.exists() else (0, {})
+        version = db.check_schema()
+        revision, raw = db.load_with_revision() if version else (0, {})
     except StateError as e:
         _fail(str(e), EXIT_USAGE)
     except sqlite3.Error as e:
@@ -367,11 +367,18 @@ def import_rules(
 ) -> None:
     """Replace every rule and ref in the state database (state.path) with a rules.yml.
 
-    One new revision, which keeps the file's text; the running server picks it up on its next
-    job. A file that fails validation (as `qbt-rules validate` checks it) changes nothing and
-    exits 2, as does a database with a newer schema than this version knows.
+    One new revision, which keeps the file's text. The server does not read the state database
+    yet: it still runs rules.yml until a later release switches it over (record 0009). A file
+    that fails validation (as `qbt-rules validate` checks it) changes nothing and exits 2, as
+    does a database with a newer schema than this version knows.
     """
-    from qbt_rules.state import StateDB, StateError, import_rules_text, parse_rules_text
+    from qbt_rules.state import (
+        StateDB,
+        StateError,
+        check_storable,
+        import_rules_text,
+        parse_rules_text,
+    )
 
     cfg = _load(config)
     try:
@@ -382,7 +389,11 @@ def import_rules(
     try:
         db.check_schema()
         # Validated before the database is created or migrated: a refused file changes nothing
-        parse_rules_text(text, str(source))
+        try:
+            check_storable(parse_rules_text(text, str(source)))
+        except StateError as e:
+            message = str(e) if str(e).startswith(str(source)) else f"{source}: {e}"
+            raise type(e)(message) from None
         db.migrate()
         revision = import_rules_text(db, text, where=str(source), actor="cli", source="cli")
     except StateError as e:

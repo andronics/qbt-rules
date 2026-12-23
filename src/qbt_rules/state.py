@@ -23,6 +23,7 @@ import json
 import logging
 import sqlite3
 from collections.abc import Iterator
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -37,36 +38,37 @@ logger = logging.getLogger(__name__)
 # with an empty database and the file still present knows it imported it before, and warns.
 IMPORTED_SUFFIX = ".imported"
 
-# Each entry migrates the schema from its index to index + 1, in one transaction.
-MIGRATIONS: tuple[str, ...] = (
-    """
-    CREATE TABLE rules (
-        id TEXT PRIMARY KEY,
-        position INTEGER NOT NULL UNIQUE,
-        enabled INTEGER,
-        body TEXT NOT NULL,
-        notes TEXT
-    );
-    CREATE TABLE refs (
-        kind TEXT NOT NULL,
-        name TEXT NOT NULL,
-        body TEXT NOT NULL,
-        meta TEXT,
-        PRIMARY KEY (kind, name)
-    );
-    CREATE TABLE ruleset_extra (
-        key TEXT PRIMARY KEY,
-        body TEXT NOT NULL
-    );
-    CREATE TABLE ruleset_revisions (
-        revision INTEGER PRIMARY KEY AUTOINCREMENT,
-        created_at TEXT NOT NULL,
-        actor TEXT NOT NULL,
-        source TEXT NOT NULL,
-        snapshot TEXT NOT NULL,
-        original_text TEXT
-    );
-    """,
+# Each entry migrates the schema from its index to index + 1, in one transaction: a tuple of
+# statements, run one by one (never split on ";", which a trigger or a string may hold)
+MIGRATIONS: tuple[tuple[str, ...], ...] = (
+    (
+        """CREATE TABLE rules (
+            id TEXT PRIMARY KEY,
+            position INTEGER NOT NULL UNIQUE,
+            enabled INTEGER,
+            body TEXT NOT NULL,
+            notes TEXT
+        )""",
+        """CREATE TABLE refs (
+            kind TEXT NOT NULL,
+            name TEXT NOT NULL,
+            body TEXT NOT NULL,
+            meta TEXT,
+            PRIMARY KEY (kind, name)
+        )""",
+        """CREATE TABLE ruleset_extra (
+            key TEXT PRIMARY KEY,
+            body TEXT NOT NULL
+        )""",
+        """CREATE TABLE ruleset_revisions (
+            revision INTEGER PRIMARY KEY AUTOINCREMENT,
+            created_at TEXT NOT NULL,
+            actor TEXT NOT NULL,
+            source TEXT NOT NULL,
+            snapshot TEXT NOT NULL,
+            original_text TEXT
+        )""",
+    ),
 )
 SCHEMA_VERSION = len(MIGRATIONS)
 
@@ -94,14 +96,79 @@ class RevisionConflictError(StateError):
         self.current = current
 
 
+def _string_keys(value: Any, where: str) -> None:
+    """Refuse a mapping key JSON would quietly turn into a string (1, YAML 1.1's on/yes/no)"""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if not isinstance(key, str):
+                raise RulesImportError(
+                    f"{where} has the key {key!r}, which is not a string: the database would "
+                    f"store it as {json.dumps(key)!r}; quote it"
+                )
+            _string_keys(item, f"{where}.{key}")
+    elif isinstance(value, list):
+        for i, item in enumerate(value):
+            _string_keys(item, f"{where}[{i}]")
+
+
 def _json(value: Any, where: str) -> str:
+    _string_keys(value, where)
     try:
         return json.dumps(value, ensure_ascii=False, allow_nan=False)
-    except (TypeError, ValueError) as e:
+    except TypeError as e:
+        hint = ""
+        if "date" in str(e) or "time" in str(e):
+            hint = ": YAML reads an unquoted date or time as one; quote it"
         raise RulesImportError(
-            f"{where} holds a value the database can't store ({e}): YAML reads an unquoted "
-            "date or time as one; quote it"
+            f"{where} holds a value the database can't store ({e}){hint}"
         ) from None
+    except ValueError as e:
+        raise RulesImportError(f"{where} holds a value the database can't store ({e})") from None
+
+
+@dataclass(frozen=True)
+class _Rows:
+    rules: list[tuple[str, int, int | None, str]]
+    refs: list[tuple[str, str, str]]
+    extras: list[tuple[str, str]]
+    snapshot: str
+
+
+def _rows(raw: dict[str, Any]) -> _Rows:
+    """The rows a ruleset is stored as; refused (RulesImportError) before anything is written"""
+    problems = check_rules_structure(raw)
+    if problems:
+        raise RulesImportError(problems[0].message)
+    snapshot = _json(raw, "the ruleset")
+    refs = raw.get("refs") or {}
+    ref_rows = []
+    for kind, group in refs.items():
+        if group is None:
+            continue  # an empty group: none defined, as the loader reads it
+        if not isinstance(group, dict):
+            raise RulesImportError(f"'refs.{kind}' must be a mapping to be stored")
+        for name, body in group.items():
+            ref_rows.append((str(kind), str(name), _json(body, f"refs.{kind}.{name}")))
+    rule_rows = []
+    for position, rule in enumerate(raw.get("rules") or []):
+        enabled = rule.get("enabled")
+        # Only a real bool goes in the column; anything else (an empty `enabled:`, which the
+        # engine reads as off) stays in the body exactly as written
+        column = int(enabled) if isinstance(enabled, bool) else None
+        skip = ("id", "enabled") if column is not None else ("id",)
+        body = {k: v for k, v in rule.items() if k not in skip}
+        rule_rows.append((rule["id"], position, column, _json(body, f"rule '{rule['id']}'")))
+    extras = [
+        (str(key), _json(value, str(key)))
+        for key, value in raw.items()
+        if key not in ("rules", "refs")
+    ]
+    return _Rows(rule_rows, ref_rows, extras, snapshot)
+
+
+def check_storable(raw: dict[str, Any]) -> None:
+    """Raise RulesImportError if the ruleset can't be stored; writes nothing"""
+    _rows(raw)
 
 
 class StateDB:
@@ -112,10 +179,14 @@ class StateDB:
         self.path = Path(path)
 
     @contextlib.contextmanager
-    def _connect(self) -> Iterator[sqlite3.Connection]:
+    def _connect(self, create: bool = False) -> Iterator[sqlite3.Connection]:
         # isolation_level=None: transactions are explicit (BEGIN IMMEDIATE), so a read-check-
-        # write is one transaction and no implicit COMMIT lands half-way through a migration
-        conn = sqlite3.connect(self.path, timeout=30, isolation_level=None)
+        # write is one transaction and no implicit COMMIT lands half-way through a migration.
+        # Only migrate() may create the file: a read of a missing database is an error, not a
+        # new empty one (which a later start would take for "never imported").
+        mode = "rwc" if create else "rw"
+        uri = f"{self.path.resolve().as_uri()}?mode={mode}"
+        conn = sqlite3.connect(uri, uri=True, timeout=30, isolation_level=None)
         try:
             conn.execute("PRAGMA foreign_keys = ON")
             yield conn
@@ -156,7 +227,7 @@ class StateDB:
         if version == SCHEMA_VERSION:
             return
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self._connect() as conn:
+        with self._connect(create=True) as conn:
             conn.execute("PRAGMA journal_mode = WAL")
             for target in range(version + 1, SCHEMA_VERSION + 1):
                 conn.execute("BEGIN IMMEDIATE")
@@ -165,9 +236,8 @@ class StateDB:
                     if current >= target:  # another process migrated meanwhile
                         conn.execute("ROLLBACK")
                         continue
-                    for statement in MIGRATIONS[target - 1].split(";"):
-                        if statement.strip():
-                            conn.execute(statement)
+                    for statement in MIGRATIONS[target - 1]:
+                        conn.execute(statement)
                     conn.execute(f"PRAGMA user_version = {target}")
                     conn.execute("COMMIT")
                 except BaseException:
@@ -258,37 +328,7 @@ class StateDB:
             RulesImportError: The loader would refuse it, or a value can't be stored
             RevisionConflictError: if_revision is no longer current
         """
-        problems = check_rules_structure(raw)
-        if problems:
-            raise RulesImportError(problems[0].message)
-
-        refs = raw.get("refs") or {}
-        ref_rows = []
-        for kind, group in refs.items():
-            if group is None:
-                continue
-            if not isinstance(group, dict):
-                raise RulesImportError(f"'refs.{kind}' must be a mapping to be stored")
-            for name, body in group.items():
-                ref_rows.append((str(kind), str(name), _json(body, f"refs.{kind}.{name}")))
-        rule_rows = []
-        for position, rule in enumerate(raw.get("rules") or []):
-            body = {k: v for k, v in rule.items() if k not in ("id", "enabled")}
-            enabled = rule.get("enabled")
-            rule_rows.append(
-                (
-                    rule["id"],
-                    position,
-                    None if enabled is None else int(bool(enabled)),
-                    _json(body, f"rule '{rule['id']}'"),
-                )
-            )
-        extra_rows = [
-            (str(key), _json(value, str(key)))
-            for key, value in raw.items()
-            if key not in ("rules", "refs")
-        ]
-        snapshot = _json(raw, "the ruleset")
+        rows = _rows(raw)
 
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
@@ -302,14 +342,14 @@ class StateDB:
                 conn.execute("DELETE FROM ruleset_extra")
                 conn.executemany(
                     "INSERT INTO rules (id, position, enabled, body) VALUES (?, ?, ?, ?)",
-                    rule_rows,
+                    rows.rules,
                 )
-                conn.executemany("INSERT INTO refs (kind, name, body) VALUES (?, ?, ?)", ref_rows)
-                conn.executemany("INSERT INTO ruleset_extra (key, body) VALUES (?, ?)", extra_rows)
+                conn.executemany("INSERT INTO refs (kind, name, body) VALUES (?, ?, ?)", rows.refs)
+                conn.executemany("INSERT INTO ruleset_extra (key, body) VALUES (?, ?)", rows.extras)
                 cursor = conn.execute(
                     "INSERT INTO ruleset_revisions "
                     "(created_at, actor, source, snapshot, original_text) VALUES (?, ?, ?, ?, ?)",
-                    (datetime.now(UTC).isoformat(), actor, source, snapshot, original_text),
+                    (datetime.now(UTC).isoformat(), actor, source, rows.snapshot, original_text),
                 )
                 conn.execute("COMMIT")
             except BaseException:
@@ -317,7 +357,7 @@ class StateDB:
                 raise
         revision = int(cursor.lastrowid or 0)
         logger.info(
-            f"Ruleset revision {revision}: {len(rule_rows)} rule(s), {len(ref_rows)} ref(s), "
+            f"Ruleset revision {revision}: {len(rows.rules)} rule(s), {len(rows.refs)} ref(s), "
             f"by {actor} ({source})"
         )
         return revision
@@ -368,6 +408,8 @@ def parse_rules_text(text: str, where: str) -> dict[str, Any]:
         RulesImportError: It doesn't parse, or has an error (warnings pass); the message is
             the first problem, on one line
     """
+    if not text.strip():
+        return {"rules": []}  # an empty rules.yml is no rules, as the loader reads it
     result = validate_rules_text(text)
     if not result["valid"]:
         first = next(i for i in result["issues"] if i["severity"] == "error")
@@ -377,8 +419,8 @@ def parse_rules_text(text: str, where: str) -> dict[str, Any]:
         raise RulesImportError(
             f"{where}{line}: {message} ({count} error(s); `qbt-rules validate` lists them all)"
         )
-    data = yaml.safe_load(text) if text.strip() else None
-    return data if isinstance(data, dict) else {}
+    data = yaml.safe_load(text)
+    return data if isinstance(data, dict) else {"rules": []}
 
 
 def import_rules_text(db: StateDB, text: str, *, where: str, actor: str, source: str) -> int:
@@ -416,6 +458,10 @@ def open_state(path: Path, rules_file: Path) -> StateDB:
             raise RulesImportError(f"cannot read {rules_file} to import it: {e}") from None
         # Validated before the database is even created, so a refused import leaves no trace
         raw = parse_rules_text(text, str(rules_file))
+        try:
+            check_storable(raw)
+        except RulesImportError as e:
+            raise RulesImportError(f"{rules_file}: {e}") from None
     db.migrate()
     if text is None or not db.is_empty():
         return db
