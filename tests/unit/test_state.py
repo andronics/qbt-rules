@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -59,7 +60,9 @@ rules:
       - type: stop
 """
 
-INVALID = "rules:\n  - id: broken\n    conditions: {all: []}\n    actions: [{type: no_such_action}]\n"
+INVALID = (
+    "rules:\n  - id: broken\n    conditions: {all: []}\n    actions: [{type: no_such_action}]\n"
+)
 
 
 @pytest.fixture
@@ -80,7 +83,7 @@ def _parsed(text: str = RULES) -> dict[str, object]:
 
 def test_migrate_creates_the_tables_and_sets_the_schema_version(db: StateDB) -> None:
     assert db.schema_version() == SCHEMA_VERSION
-    with sqlite3.connect(db.path) as conn:
+    with closing(sqlite3.connect(db.path)) as conn:
         tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master")}
     assert {"rules", "refs", "ruleset_revisions"} <= tables
 
@@ -93,7 +96,7 @@ def test_migrate_twice_is_a_no_op(db: StateDB) -> None:
 
 def test_a_newer_schema_is_refused_and_left_alone(tmp_path: Path) -> None:
     path = tmp_path / "state.db"
-    with sqlite3.connect(path) as conn:
+    with closing(sqlite3.connect(path)) as conn:
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION + 1}")
     before = path.read_bytes()
     with pytest.raises(StateSchemaError, match="newer"):
@@ -119,7 +122,7 @@ def test_replace_then_load_gives_the_same_ruleset(db: StateDB) -> None:
 
 def test_rows_are_the_records_tables(db: StateDB) -> None:
     db.replace(_parsed(), actor="test", source="test")
-    with sqlite3.connect(db.path) as conn:
+    with closing(sqlite3.connect(db.path)) as conn:
         rules = conn.execute("SELECT id, position, enabled FROM rules ORDER BY position").fetchall()
         refs = conn.execute("SELECT kind, name FROM refs ORDER BY kind, name").fetchall()
     assert rules == [("tag-seeded", 0, None), ("stop-stalled", 1, 0)]
@@ -160,7 +163,9 @@ def test_replace_refuses_what_the_loader_refuses(db: StateDB) -> None:
 
 
 def test_replace_refuses_a_value_json_cannot_hold(db: StateDB) -> None:
-    raw = _parsed("rules:\n  - {id: a, conditions: {all: []}, actions: [{type: stop}], x: 2024-01-01}\n")
+    raw = _parsed(
+        "rules:\n  - {id: a, conditions: {all: []}, actions: [{type: stop}], x: 2024-01-01}\n"
+    )
     with pytest.raises(RulesImportError, match="quote"):
         db.replace(raw, actor="test", source="test")
     assert db.is_empty()
@@ -240,7 +245,7 @@ def test_an_import_that_fails_yaml_parsing_changes_nothing(tmp_path: Path) -> No
 
 def test_open_state_refuses_a_newer_schema(tmp_path: Path) -> None:
     path = tmp_path / "state.db"
-    with sqlite3.connect(path) as conn:
+    with closing(sqlite3.connect(path)) as conn:
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION + 1}")
     with pytest.raises(StateSchemaError) as caught:
         open_state(path, tmp_path / "rules.yml")
@@ -256,9 +261,7 @@ def _settings(tmp_path: Path) -> settings_module.Config:
 
 
 def test_state_path_defaults_to_state_db_in_the_state_directory(tmp_path: Path) -> None:
-    settings = load_config(
-        tmp_path / "config.yaml", environ={"QBT_RULES_STATE_DIR": str(tmp_path)}
-    )
+    settings = load_config(tmp_path / "config.yaml", environ={"QBT_RULES_STATE_DIR": str(tmp_path)})
     assert settings.state_path == tmp_path / "state.db"
     moved = load_config(
         tmp_path / "config.yaml",

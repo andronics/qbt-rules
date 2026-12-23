@@ -36,6 +36,7 @@ VARIABLES = [
     ("state_dir", "QBT_RULES_STATE_DIR"),
     ("dry_run", "QBT_RULES_DRY_RUN"),
     ("rules.file", "QBT_RULES_RULES_FILE"),
+    ("state.path", "QBT_RULES_STATE_PATH"),
     ("server.api_key", "QBT_RULES_SERVER_API_KEY"),
     ("server.workers", "QBT_RULES_SERVER_WORKERS"),
     ("server.editor_enabled", "QBT_RULES_SERVER_EDITOR_ENABLED"),

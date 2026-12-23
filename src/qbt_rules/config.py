@@ -93,6 +93,8 @@ DEFAULT_CONFIG_PATH = Path("/etc/qbt-rules/config.yaml")
 DEFAULT_STATE_DIR = Path("/var/lib/qbt-rules")
 RULES_FILENAME = "rules.yml"
 DB_FILENAME = "qbt-rules.db"
+# The state database (record 0009): the ruleset and its revisions
+STATE_DB_FILENAME = "state.db"
 # The rules editor's backups of rules.yml, in the state directory
 HISTORY_DIRNAME = ".history"
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")
@@ -222,6 +224,12 @@ SETTINGS = Settings(
             "The rules file. Empty: `rules.yml` in `state_dir` (`/var/lib/qbt-rules/rules.yml`). "
             "A relative path is relative to `state_dir`. It must be writable for the dashboard's "
             "editor to save it.",
+        ),
+        Setting(
+            "state.path",
+            "",
+            "The state database (SQLite): the rules and their revisions. Empty: `state.db` in "
+            "`state_dir`. A relative path is relative to `state_dir`. Read at start only.",
         ),
         Setting(
             "server.api_key",
@@ -441,6 +449,8 @@ class Config:
     trace_mode: bool
     http_access: bool
     schedule: tuple[ScheduleEntry, ...] = ()
+    # The state database (record 0009); a default keeps Configs built by hand working
+    state_path: Path = Path(DEFAULT_STATE_DIR / STATE_DB_FILENAME)
     # Deprecated spellings in use (the server.* aliases): the server logs each at startup.
     warnings: tuple[str, ...] = ()
     # Setting key -> where its value came from ("default", "file", an env var name).
@@ -512,6 +522,7 @@ def load_config(path: Path | None = None, environ: Mapping[str, str] | None = No
 
     rules_file = under(state_dir, "rules.file", RULES_FILENAME)
     sqlite_path = under(state_dir, "queue.sqlite_path", DB_FILENAME)
+    state_path = under(state_dir, "state.path", STATE_DB_FILENAME)
     log_name = r.str("logging.file")
     log_file = state_dir / log_name if log_name else None
 
@@ -567,6 +578,7 @@ def load_config(path: Path | None = None, environ: Mapping[str, str] | None = No
             ScheduleEntry(cron=str(item["cron"]), context=str(item["context"]))
             for item in r.sections("schedule")
         ),
+        state_path=state_path,
         warnings=tuple(warnings),
         sources=sources,
         values=values,
@@ -632,7 +644,7 @@ def _is_legacy(value: str) -> bool:
     return path == LEGACY_DIR or LEGACY_DIR in path.parents
 
 
-_PATH_SETTINGS = ("state_dir", "rules.file", "queue.sqlite_path", "logging.file")
+_PATH_SETTINGS = ("state_dir", "rules.file", "state.path", "queue.sqlite_path", "logging.file")
 
 
 def _refused_legacy_paths(data: Mapping[str, Any], env: Mapping[str, str]) -> list[str]:

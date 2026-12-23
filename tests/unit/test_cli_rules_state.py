@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -27,7 +28,9 @@ rules:
       - {type: add_tag, params: {tags: [hd]}}
 """
 
-INVALID = "rules:\n  - id: broken\n    conditions: {all: []}\n    actions: [{type: no_such_action}]\n"
+INVALID = (
+    "rules:\n  - id: broken\n    conditions: {all: []}\n    actions: [{type: no_such_action}]\n"
+)
 
 
 @pytest.fixture
@@ -94,7 +97,7 @@ def test_an_import_that_fails_validation_exits_2_with_one_line_and_changes_nothi
 
 
 def test_a_newer_schema_exits_2_with_one_line(state_dir: Path) -> None:
-    with sqlite3.connect(state_dir / "state.db") as conn:
+    with closing(sqlite3.connect(state_dir / "state.db")) as conn:
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION + 1}")
     source = state_dir / "in.yml"
     source.write_text(RULES, encoding="utf-8")

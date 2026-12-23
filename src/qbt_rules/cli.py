@@ -11,6 +11,7 @@ be loaded (an unknown command or option, a bad value, the 0.10.x flags-only form
 from __future__ import annotations
 
 import logging
+import sqlite3
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -44,7 +45,9 @@ app = typer.Typer(
     pretty_exceptions_enable=False,
 )
 jobs_app = typer.Typer(help="Jobs on the running server.", no_args_is_help=True)
-rules_app = typer.Typer(help="The rules in rules.yml.", no_args_is_help=True)
+rules_app = typer.Typer(
+    help="The rules: list them, and export or import them as YAML.", no_args_is_help=True
+)
 app.add_typer(jobs_app, name="jobs")
 app.add_typer(rules_app, name="rules")
 
@@ -318,6 +321,75 @@ def list_rules(json_output: JsonOption = False, config: ConfigOption = None) -> 
         rows=rows,
         title=f"Rules ({len(rules)} total, execute in file order):",
     )
+
+
+@rules_app.command("export")
+def export_rules(
+    output: Annotated[
+        Path | None,
+        typer.Argument(help="Write the YAML here (default: print it).", show_default=False),
+    ] = None,
+    config: ConfigOption = None,
+) -> None:
+    """Export the rules in the state database (state.path) as rules.yml YAML.
+
+    Comments are not kept; the revision imported from a file keeps that file's text. Exits 1
+    when the database holds no rules, 2 when its schema is newer than this version knows.
+    """
+    from qbt_rules.state import StateDB, StateError, export_yaml
+
+    cfg = _load(config)
+    db = StateDB(cfg.state_path)
+    try:
+        db.check_schema()
+        revision, raw = db.load_with_revision() if db.path.exists() else (0, {})
+    except StateError as e:
+        _fail(str(e), EXIT_USAGE)
+    except sqlite3.Error as e:
+        _fail(f"{cfg.state_path}: {e}", EXIT_USAGE)
+    if revision == 0:
+        _fail(f"no rules in {cfg.state_path} to export")
+    text = export_yaml(raw)
+    if output is None:
+        typer.echo(text, nl=False)
+        return
+    try:
+        output.write_text(text, encoding="utf-8")
+    except OSError as e:
+        _fail(f"cannot write {output}: {e.strerror or e}")
+    typer.echo(f"Exported revision {revision} to {output}", err=True)
+
+
+@rules_app.command("import")
+def import_rules(
+    source: Annotated[Path, typer.Argument(help="The rules.yml to import.", show_default=False)],
+    config: ConfigOption = None,
+) -> None:
+    """Replace every rule and ref in the state database (state.path) with a rules.yml.
+
+    One new revision, which keeps the file's text; the running server picks it up on its next
+    job. A file that fails validation (as `qbt-rules validate` checks it) changes nothing and
+    exits 2, as does a database with a newer schema than this version knows.
+    """
+    from qbt_rules.state import StateDB, StateError, import_rules_text, parse_rules_text
+
+    cfg = _load(config)
+    try:
+        text = source.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as e:
+        _fail(f"cannot read {source}: {getattr(e, 'strerror', None) or e}", EXIT_USAGE)
+    db = StateDB(cfg.state_path)
+    try:
+        db.check_schema()
+        # Validated before the database is created or migrated: a refused file changes nothing
+        parse_rules_text(text, str(source))
+        db.migrate()
+        revision = import_rules_text(db, text, where=str(source), actor="cli", source="cli")
+    except StateError as e:
+        _fail(str(e), EXIT_USAGE)
+    except sqlite3.Error as e:
+        _fail(f"{cfg.state_path}: {e}", EXIT_USAGE)
+    typer.echo(f"Imported {source} into {cfg.state_path}: revision {revision}")
 
 
 # -- the running server ------------------------------------------------------------------------
