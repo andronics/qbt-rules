@@ -157,11 +157,14 @@ def serve(config: ConfigOption = None) -> None:
         # A newer state database, or a rules.yml the first start would import and can't: one
         # line and exit 2 before anything starts, and nothing written (record 0009, point 8)
         preflight_state(cfg.state_path, cfg.rules_file)
-        server.serve(cfg)
-    except (ConfigError, StateError) as e:
+    except StateError as e:
         _fail(str(e), EXIT_USAGE)
     except sqlite3.Error as e:
         _fail(f"{cfg.state_path}: {e}", EXIT_USAGE)
+    try:
+        server.serve(cfg)
+    except ConfigError as e:
+        _fail(str(e), EXIT_USAGE)
 
 
 # A server bound to every interface is asked on loopback.

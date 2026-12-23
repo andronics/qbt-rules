@@ -25,7 +25,7 @@ The engine is [interpose](https://github.com/metalayerlab/interpose)'s settings 
 | `/var/lib/qbt-rules/state.db` | The state database: your rules and every revision of them ([below](#the-state-database)) | `state.path` (relative to `state_dir`) |
 | `/var/lib/qbt-rules/rules.yml` | Imported into the state database on the first start, then never read again ([reference below](#rulesyml-reference) for its format) | `rules.file` (relative to `state_dir`) |
 | `/var/lib/qbt-rules/qbt-rules.db` | The SQLite job queue (WAL mode: `-wal` and `-shm` files sit beside it) | `queue.sqlite_path` (relative to `state_dir`) |
-| `/var/lib/qbt-rules/.history/` | Previous versions of `rules.yml` from before the state database; no longer written | `state_dir` |
+| `/var/lib/qbt-rules/.history/` | Previous versions of `rules.yml` from before the state database: no longer written, and not in the editor's history (the files stay on disk) | `state_dir` |
 | *(the console)* | The log: stderr, which `docker logs` and Kubernetes keep. Set `logging.file` to also write a file (rotated by size); a relative path is under `state_dir` | `logging.file` |
 
 The image's volume is `/var/lib/qbt-rules`; mount your config directory at `/etc/qbt-rules`, read-only if you like (see [Deployment](Deployment)). The old `/config` directory is not read, with no fallback: a path setting under `/config` is refused at startup. So is a `rules.yml` left in `/etc/qbt-rules` (beside `config.yaml`, where 0.11's development builds read it) while the state directory has none: move it to `/var/lib/qbt-rules/rules.yml`.
@@ -66,7 +66,7 @@ Generated from the code: don't edit the table, run `uv run scripts/gen-wiki.py`.
 | `listen.port` | `QBT_RULES_LISTEN_PORT` | `5000` | Port the HTTP server listens on, and the one the image's healthcheck polls. `server.port` (`QBT_RULES_SERVER_PORT`) is a deprecated alias. |
 | `state_dir` | `QBT_RULES_STATE_DIR` | `/var/lib/qbt-rules` | Directory for state: the state database (the rules), the SQLite job database, and a `rules.yml` to import on the first start. Must be writable. |
 | `dry_run` | `QBT_RULES_DRY_RUN` | `False` | Log what rules would do without doing it. Replaces 0.10.x's `engine.dry_run`. |
-| `rules.file` | `QBT_RULES_RULES_FILE` | *(none)* | The rules file. Empty: `rules.yml` in `state_dir` (`/var/lib/qbt-rules/rules.yml`). A relative path is relative to `state_dir`. It must be writable for the dashboard's editor to save it. |
+| `rules.file` | `QBT_RULES_RULES_FILE` | *(none)* | The rules file imported into the state database on the first start (then never read again). Empty: `rules.yml` in `state_dir` (`/var/lib/qbt-rules/rules.yml`). A relative path is relative to `state_dir`. |
 | `state.path` | `QBT_RULES_STATE_PATH` | *(none)* | The state database (SQLite): the rules and their revisions. Empty: `state.db` in `state_dir`. A relative path is relative to `state_dir`. Read at start only. |
 | `server.api_key` | `QBT_RULES_SERVER_API_KEY` | *(none)* | Key for the HTTP API and the dashboard login (`openssl rand -hex 32`). Unset, the server starts but refuses every authenticated request, and `/api/health` says so. 🔒 Secret: use the `_FILE` variant. |
 | `server.workers` | `QBT_RULES_SERVER_WORKERS` | `1` | Must be 1: the server is one process, so its worker and scheduler run once. Kept so a 0.10.x config that sets it to 1 still loads. |

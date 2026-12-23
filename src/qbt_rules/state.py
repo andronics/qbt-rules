@@ -166,6 +166,43 @@ def _rows(raw: dict[str, Any]) -> _Rows:
     return _Rows(rule_rows, ref_rows, extras, snapshot)
 
 
+def _assemble(
+    extras: dict[str, str],
+    refs_rows: list[tuple[str, str, str]],
+    rule_rows: list[tuple[str, int | None, str]],
+) -> dict[str, Any]:
+    """Rows back into the dict rules.yml gives"""
+    raw: dict[str, Any] = {}
+    for key in (*_EXTRA_ORDER, *sorted(set(extras) - set(_EXTRA_ORDER))):
+        if key in extras and key != "refs":
+            raw[key] = json.loads(extras[key])
+    refs: dict[str, dict[str, Any]] = {}
+    for kind, name, body in refs_rows:
+        refs.setdefault(kind, {})[name] = json.loads(body)
+    if refs:
+        raw["refs"] = refs
+    rules = []
+    for rule_id, enabled, body in rule_rows:
+        rule: dict[str, Any] = {"id": rule_id}
+        if enabled is not None:
+            rule["enabled"] = bool(enabled)
+        rule.update(json.loads(body))
+        rules.append(rule)
+    raw["rules"] = rules
+    return raw
+
+
+def normalise(raw: dict[str, Any]) -> dict[str, Any]:
+    """The ruleset as storing and loading it would give it back (an empty `refs: {}` dropped,
+    and so on), to tell a real change from the same rules written differently"""
+    rows = _rows(raw)
+    return _assemble(
+        dict(rows.extras),
+        rows.refs,
+        [(rule_id, enabled, body) for rule_id, _, enabled, body in rows.rules],
+    )
+
+
 def check_storable(raw: dict[str, Any]) -> None:
     """Raise RulesImportError if the ruleset can't be stored; writes nothing"""
     _rows(raw)
@@ -282,25 +319,14 @@ class StateDB:
                 conn.execute("COMMIT")
         if revision == 0:
             return 0, {}
+        return revision, _assemble(extras, refs_rows, rule_rows)
 
-        raw: dict[str, Any] = {}
-        for key in (*_EXTRA_ORDER, *sorted(set(extras) - set(_EXTRA_ORDER))):
-            if key in extras and key != "refs":
-                raw[key] = json.loads(extras[key])
-        refs: dict[str, dict[str, Any]] = {}
-        for kind, name, body in refs_rows:
-            refs.setdefault(kind, {})[name] = json.loads(body)
-        if refs:
-            raw["refs"] = refs
-        rules = []
-        for rule_id, enabled, body in rule_rows:
-            rule: dict[str, Any] = {"id": rule_id}
-            if enabled is not None:
-                rule["enabled"] = bool(enabled)
-            rule.update(json.loads(body))
-            rules.append(rule)
-        raw["rules"] = rules
-        return revision, raw
+    def revision_created_at(self, revision: int) -> str | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT created_at FROM ruleset_revisions WHERE revision = ?", (revision,)
+            ).fetchone()
+        return None if row is None else str(row[0])
 
     def replace(
         self,

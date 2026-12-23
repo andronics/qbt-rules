@@ -55,6 +55,7 @@ from qbt_rules.state import (
     RulesImportError,
     StateDB,
     export_yaml,
+    normalise,
     parse_rules_text,
 )
 
@@ -109,9 +110,15 @@ def _db_editor_state(request: Request, db: StateDB) -> dict[str, Any]:
             "editable": False,
             "readonly_reason": "Saving is turned off (server.editor_enabled: false)",
         }
-    target = db.path if db.path.exists() else db.path.parent
-    if not os.access(target, os.W_OK):
-        return {"editable": False, "readonly_reason": f"{target} is not writable by the server"}
+    # WAL mode writes -wal and -shm files beside the database, so its directory must be
+    # writable too
+    targets = [db.path.parent] + ([db.path] if db.path.exists() else [])
+    for target in targets:
+        if not os.access(target, os.W_OK):
+            return {
+                "editable": False,
+                "readonly_reason": f"{target} is not writable by the server",
+            }
     return {"editable": True, "readonly_reason": None}
 
 
@@ -119,13 +126,18 @@ def _db_snapshot(db: StateDB) -> dict[str, Any]:
     """The ruleset as the file editor's snapshot: YAML export, revision as ETag"""
     revision, raw = db.load_with_revision()
     text = export_yaml(raw) if revision else ""
-    modified_at = db.revisions()[0]["created_at"] if revision else None
+    modified_at = db.revision_created_at(revision) if revision else None
     return {
         "content": text,
         "etag": str(revision),
         "modified_at": modified_at,
         "size": len(text.encode("utf-8")),
     }
+
+
+def _is_number(value: str) -> bool:
+    """ASCII digits only: str.isdigit() also takes "²", which int() refuses"""
+    return value.isascii() and value.isdecimal()
 
 
 def _revision_content(db: StateDB, revision: int) -> str | None:
@@ -275,7 +287,7 @@ def _save_db(
             412, "The rules changed since you opened them", {"current": _db_snapshot(db)}
         )
 
-    if not if_match.isdigit():
+    if not _is_number(if_match):
         raise conflict()
     validation = validate_rules_text(content)
     if not validation["valid"]:
@@ -289,7 +301,10 @@ def _save_db(
     revision, current = db.load_with_revision()
     if int(if_match) != revision:
         raise conflict()
-    changed = raw != current
+    try:
+        changed = normalise(raw) != current
+    except RulesImportError as e:
+        raise ApiError(422, f"Not saved: {e}", {"validation": validation}) from None
     if changed:
         try:
             revision = db.replace(
@@ -303,6 +318,10 @@ def _save_db(
             raise conflict() from None
         except RulesImportError as e:
             raise ApiError(422, f"Not saved: {e}", {"validation": validation}) from None
+        except sqlite3.OperationalError as e:
+            if "locked" in str(e) or "busy" in str(e):
+                raise ApiError(503, f"{db.path} is busy, try again: {e}") from None
+            raise ApiError(403, f"{db.path} could not be written: {e}") from None
         except sqlite3.Error as e:
             raise ApiError(403, f"{db.path} could not be written: {e}") from None
         try:
@@ -408,7 +427,7 @@ def rules_history_version(request: Request, version_id: str) -> CompatJSONRespon
     """Restore it by saving it."""
     db = _rules(request).state
     if db is not None:
-        found = _revision_content(db, int(version_id)) if version_id.isdigit() else None
+        found = _revision_content(db, int(version_id)) if _is_number(version_id) else None
         if found is None:
             raise ApiError(404, f"No saved version {version_id}")
         return CompatJSONResponse({"id": version_id, "content": found})

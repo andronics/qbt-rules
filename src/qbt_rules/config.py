@@ -221,9 +221,9 @@ SETTINGS = Settings(
         Setting(
             "rules.file",
             "",
-            "The rules file. Empty: `rules.yml` in `state_dir` (`/var/lib/qbt-rules/rules.yml`). "
-            "A relative path is relative to `state_dir`. It must be writable for the dashboard's "
-            "editor to save it.",
+            "The rules file imported into the state database on the first start (then never read "
+            "again). Empty: `rules.yml` in `state_dir` (`/var/lib/qbt-rules/rules.yml`). A "
+            "relative path is relative to `state_dir`.",
         ),
         Setting(
             "state.path",
