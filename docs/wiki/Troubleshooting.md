@@ -128,7 +128,7 @@ docker logs -f qbt-rules
 
 Two refusals stop `qbt-rules serve` with one line and change nothing (design record 0009):
 
-- **`rules.yml:<line>: ... (N error(s); `qbt-rules validate` lists them all)`**: the state database is empty and `rules.yml` would be imported, but it fails validation. Run `qbt-rules validate` for every problem, fix the file and start again. A value JSON can't hold (an unquoted date, `.nan`, a key like `1:`) is refused the same way: quote it.
+- **`rules.yml:<line>: <message> (N error(s); qbt-rules validate lists them all)`**: the state database is empty and `rules.yml` would be imported, but it fails validation. Run `qbt-rules validate` for every problem, fix the file and start again. A value JSON can't hold (an unquoted date, `.nan`, a key like `1:`) is refused the same way: quote it.
 - **`state.db has schema version N, newer than this qbt-rules knows`**: a newer image migrated the database. Run that image again, or restore an export (`qbt-rules rules export` from the newer image, then `rules import` here into a fresh `state.path`).
 
 ### Edits to rules.yml have no effect
