@@ -16,7 +16,7 @@ The container runs `qbt-rules serve`: **one uvicorn process** serving the HTTP A
 [contrib/docker/compose.yml](https://github.com/andronics/qbt-rules/blob/main/contrib/docker/compose.yml) is the reference deployment. It mounts:
 
 - `./config` at `/etc/qbt-rules`, read-only: `config.yaml` (optional: every setting also has a variable), and nothing else.
-- `./state` at `/var/lib/qbt-rules`, the image's state directory and its only volume, writable: `rules.yml`, the SQLite queue `qbt-rules.db` (with its `-wal` and `-shm` files) and the rules editor's `.history/`. Put your rules in `./state/rules.yml`, or let the dashboard's rules editor create it on its first save. Mount it as a directory, not file by file.
+- `./state` at `/var/lib/qbt-rules`, the image's state directory and its only volume, writable: the state database `state.db` (your rules and their revisions), the SQLite queue `qbt-rules.db` (each with its `-wal` and `-shm` files). Put your rules in `./state/rules.yml` before the first start and they are imported into `state.db` once; after that, change them in the dashboard or with `qbt-rules rules import`, not in the file. Mount it as a directory, not file by file: a bind-mounted `rules.yml` no longer carries the rules. Back it up as a whole; before going back to an older image, run `qbt-rules rules export` (see [In-Depth Configuration](In-Depth-Configuration#the-state-database)).
 
 The log goes to the console (`docker compose logs`); set `QBT_RULES_LOGGING_FILE` to also write a file. Nothing is copied into place on first start: see [In-Depth Configuration](In-Depth-Configuration#where-configuration-comes-from) for every path.
 

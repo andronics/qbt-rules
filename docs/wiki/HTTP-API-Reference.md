@@ -210,11 +210,11 @@ The dashboard's rules editor (`/rules/edit`) is a static page; everything it sho
 
 | Method and path | What it does |
 |-----------------|--------------|
-| `GET /api/rules/source` | `rules.yml` as text: `{content, etag, modified_at, size, path, editable, readonly_reason}`, with an `ETag` header |
+| `GET /api/rules/source` | The rules as YAML text, exported from the state database: `{content, etag, modified_at, size, path, editable, readonly_reason}`, with an `ETag` header. The ETag is the ruleset's revision number (`"0"` before the first), `path` the state database |
 | `POST /api/rules/validate` | Validate a candidate without saving it. Body `{"content": "<yaml>"}`; returns `{valid, issues, counts, summary}`, each issue with its severity, message, path and line/column |
-| `PUT /api/rules/source` | Save `rules.yml`. Body `{"content": "<yaml>"}` plus an `If-Match` header (or `"etag"` in the body) holding the ETag the edit started from. `200` saved or unchanged; `400` no content; `403` saving is turned off (`server.editor_enabled: false`) or the file isn't writable; `412` the file changed since that ETag (the response carries the current version); `422` validation found errors; `428` no ETag sent |
-| `GET /api/rules/history` | Previous versions kept by editor saves, newest first: `{versions: [{id, saved_at, size}]}` |
-| `GET /api/rules/history/<id>` | One previous version's content (restore it by saving it); `404` if there's no such version |
+| `PUT /api/rules/source` | **Deprecated** (the Studio's structured edits replace it). Replace every rule and ref with the YAML text, as one new revision. Body `{"content": "<yaml>"}` plus an `If-Match` header (or `"etag"` in the body) holding the ETag the edit started from. `200` saved or unchanged; `400` no content; `403` saving is turned off (`server.editor_enabled: false`) or the state database isn't writable; `412` the rules changed since that ETag (the response carries the current version); `422` validation found errors, or a value the database can't hold; `428` no ETag sent. Unchanged means the text parses to the rules already stored: no revision is added. Comments are kept only in the revision's own text, not in the next export |
+| `GET /api/rules/history` | The earlier revisions, newest first: `{versions: [{id, saved_at, size}]}`, `id` the revision number |
+| `GET /api/rules/history/<id>` | One revision's text: what it was saved or imported from, else its export (restore it by saving it); `404` if there's no such revision |
 | `GET /api/rules/catalog` | The fields, operators and action types the engine supports (the editor's autocomplete), plus the contexts `config.yaml`'s schedule fires |
 | `GET /api/config/source` | `config.yaml` as text, read-only, with credentials masked |
 

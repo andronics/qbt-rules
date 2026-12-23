@@ -210,8 +210,8 @@ SETTINGS = Settings(
         Setting(
             "state_dir",
             str(DEFAULT_STATE_DIR),
-            "Directory for state: `rules.yml`, the SQLite job database and the rules editor's "
-            "history (`.history/`). Must be writable.",
+            "Directory for state: the state database (the rules), the SQLite job database, and a "
+            "`rules.yml` to import on the first start. Must be writable.",
         ),
         Setting(
             "dry_run",

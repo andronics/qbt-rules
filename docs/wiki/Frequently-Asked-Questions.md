@@ -111,8 +111,8 @@ A: Yes, via Docker — qbt-rules is distributed only as a Docker image (`ghcr.io
 A: In a Docker deployment, mount one host directory at `/etc/qbt-rules` and another at `/var/lib/qbt-rules` (see [Quick Start](Quick-Start)):
 
 - `/etc/qbt-rules/config.yaml` - Connection, server, queue, and global settings (optional: every setting also has an environment variable)
-- `/var/lib/qbt-rules/rules.yml` - Your automation rules, in the state directory (writable, so the dashboard's rules editor can save them)
-- `/var/lib/qbt-rules/` - State: the job queue (`qbt-rules.db`) and the rules editor's `.history/`
+- `/var/lib/qbt-rules/state.db` - Your automation rules and every revision of them (a `rules.yml` there is imported once, on the first start)
+- `/var/lib/qbt-rules/` - State: the state database and the job queue (`qbt-rules.db`)
 
 The log goes to the console. Releases before 0.11 used `/config`: that path is no longer read at all (see [In-Depth Configuration](In-Depth-Configuration#migrating-from-010x)).
 
