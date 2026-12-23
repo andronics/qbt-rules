@@ -1156,3 +1156,18 @@ def test_rules_list_reads_the_state_database_once_it_holds_rules(rules_dir: Path
     result = runner.invoke(app, ["rules", "list", "--json", "-c", str(rules_dir / "config.yaml")])
     assert result.exit_code == 0, result.output
     assert [r["id"] for r in json.loads(result.output)] == ["from-db"]
+
+
+def test_serve_does_not_blame_the_state_database_for_another_sqlite_error(
+    monkeypatch: pytest.MonkeyPatch, rules_dir: Path
+) -> None:
+    import sqlite3
+
+    from qbt_rules import server
+
+    def boom(config: Any) -> None:
+        raise sqlite3.OperationalError("queue is locked")
+
+    monkeypatch.setattr(server, "serve", boom)
+    with pytest.raises(sqlite3.OperationalError):
+        runner.invoke(app, ["serve", "-c", str(rules_dir / "config.yaml")], catch_exceptions=False)

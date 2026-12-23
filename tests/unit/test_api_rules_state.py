@@ -181,3 +181,37 @@ def test_an_empty_database_reads_as_empty_at_revision_0(tmp_path: Path, queue: M
     assert _put(client, RULES, "0").status_code == 200
     assert db.revision() == 1
     assert _json(client.get("/api/rules/history", headers=KEY))["versions"] == []
+
+
+# -- review fixes ------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("etag", ["²", "①", "١"])
+def test_a_unicode_digit_etag_is_412_not_500(client: TestClient, etag: str) -> None:
+    response = client.put("/api/rules/source", json={"content": RULES, "etag": etag}, headers=KEY)
+    assert response.status_code == 412
+
+
+@pytest.mark.parametrize("version", ["²", "①"])
+def test_a_unicode_digit_history_id_is_404(client: TestClient, version: str) -> None:
+    assert client.get(f"/api/rules/history/{version}", headers=KEY).status_code == 404
+
+
+def test_text_that_parses_to_the_same_rules_is_not_a_revision(
+    client: TestClient, db: StateDB
+) -> None:
+    same = "refs: {}\n" + RULES
+    response = _put(client, same, "1")
+    assert _json(response)["saved"] is False
+    assert db.revision() == 1
+
+
+def test_a_locked_database_is_503(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    import sqlite3
+
+    def locked(*args: Any, **kwargs: Any) -> int:
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(StateDB, "replace", locked)
+    response = _put(client, RULES.replace("id: a", "id: b"), "1")
+    assert response.status_code == 503
