@@ -60,3 +60,4 @@ Testing-Guide, HTTP-API-Reference, Security.
 |---|---|
 | 2026-12-23 | Proposed |
 | 2026-12-23 | Approved by the user. Playwright (open question) is now record 0014. The HTTP routes are specified in record 0011. |
+| 2026-12-24 | Open questions settled by the user: no per-ref usage counter (volume stays derived); no required `refs.meta` for refs shared by three or more rules. |
