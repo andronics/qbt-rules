@@ -148,3 +148,26 @@ def test_a_dry_run_counts_as_a_job_but_not_its_actions(
     [row] = db.daily_stats(_today(), _today())
     assert (row["jobs"], row["actions_executed"]) == (1, 0)
     assert db.daily_stats(_today(), _today(), "rule") == []
+
+
+def test_the_rollup_survives_the_queues_cleanup_after(tmp_path: Path, db: StateDB) -> None:
+    from qbt_rules.queue_backends.sqlite_queue import SQLiteQueue
+    from qbt_rules.queue_manager import JobStatus
+
+    queue = SQLiteQueue(db_path=str(tmp_path / "queue.db"))
+    try:
+        job_id = queue.enqueue(context="x")
+        done = datetime.now(UTC)
+        queue.update_status(
+            job_id, JobStatus.COMPLETED, started_at=done, completed_at=done, result=_result()
+        )
+        db.record_job(
+            day=done.date().isoformat(), context="x", failed=False, seconds=1, result=_result()
+        )
+        # a retention of -1 second puts the finished job past it
+        assert queue.cleanup_old_jobs(-1) == 1
+        assert queue.get_job(job_id) is None
+    finally:
+        queue.close()
+    [row] = db.daily_stats(done.date().isoformat(), done.date().isoformat())
+    assert (row["jobs"], row["actions_executed"]) == (1, 3)

@@ -46,8 +46,15 @@ def _vars_in(node: Any) -> Iterator[str]:
         for item in node:
             yield from _vars_in(item)
     elif isinstance(node, str):
-        for match in TOKEN_PATTERN.finditer(node):
-            head, _, name = match.group(1).partition(".")
+        # A string that is one whole token is read as everything between ${ and } (so a name may
+        # hold a hyphen); a token embedded in a longer string only matches TOKEN_PATTERN. This
+        # is the split the resolver makes in _substitute_tokens.
+        if node.startswith("${") and node.endswith("}") and node.count("${") == 1:
+            paths = [node[2:-1]]
+        else:
+            paths = [match.group(1) for match in TOKEN_PATTERN.finditer(node)]
+        for path in paths:
+            head, _, name = path.partition(".")
             if head == "vars" and name:
                 yield name  # the whole rest, as the resolver reads it (a name may hold dots)
 

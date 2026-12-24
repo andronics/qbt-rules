@@ -125,3 +125,20 @@ def test_a_var_name_with_a_dot_is_read_whole() -> None:
     raw = {"refs": {"vars": {"a.b": 1}}, "rules": [{"id": "r", "conditions": {"v": "${vars.a.b}"}}]}
     assert analysis.where_used(raw)["vars.a.b"]["rules"] == ["r"]
     assert analysis.unused(raw) == []
+
+
+def test_a_hyphenated_variable_used_as_a_whole_value_is_used() -> None:
+    # The resolver substitutes a whole-string ${vars.min-ratio} whatever the name holds;
+    # only an embedded token is limited to word characters
+    raw: dict[str, Any] = {
+        "refs": {"vars": {"min-ratio": 2}},
+        "rules": [
+            {
+                "id": "r",
+                "conditions": {"all": [{"field": "info.ratio", "value": "${vars.min-ratio}"}]},
+            }
+        ],
+    }
+    assert analysis.unused(raw) == []
+    assert analysis.undefined(raw) == []
+    assert analysis.where_used(raw)["vars.min-ratio"]["rules"] == ["r"]
