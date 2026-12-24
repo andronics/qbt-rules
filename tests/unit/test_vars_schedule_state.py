@@ -435,3 +435,76 @@ def test_restoring_an_archive_from_before_the_schedule_keeps_the_current_one(
             db, checked, scope="rules", actor="cli", backup_dir=tmp_path / "b", source_name="o"
         )
     assert db.load() == _parsed(schedule=SCHEDULE)
+
+
+# -- review fixes -------------------------------------------------------------------------------
+
+
+def test_a_merged_import_keeps_no_text_so_its_history_shows_the_schedule(tmp_path: Path) -> None:
+    (tmp_path / "rules.yml").write_text(RULES, encoding="utf-8")
+    db = _open(tmp_path)
+    assert db.revision_text(1) is None
+    assert db.revision_snapshot(1) == _parsed(schedule=SCHEDULE)
+
+
+def test_a_schedule_already_in_the_database_marks_config_yamls_done(tmp_path: Path) -> None:
+    db = StateDB(tmp_path / "state.db")
+    db.migrate()
+    db.replace(_parsed(schedule=SCHEDULE[1:]), actor="cli", source="cli")
+    db = _open(tmp_path)
+    assert db.load()["schedule"] == SCHEDULE[1:]
+    assert [e["action"] for e in db.audit_entries()] == ["import.schedule"]
+    # Cleared later, it stays cleared: config.yaml's never comes back
+    db.replace(_parsed(), actor="editor", source="editor")
+    config = Config(_settings(tmp_path, CONFIG), state=db)
+    assert config.schedule == []
+    assert "schedule" not in _open(tmp_path).load()
+
+
+def test_a_write_racing_the_schedule_import_is_retried(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _v3_database(tmp_path / "state.db")
+    real = StateDB.replace
+    calls = {"n": 0}
+
+    def racing(self: StateDB, raw: dict[str, Any], **kwargs: Any) -> int:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            real(self, _parsed(), actor="cli", source="cli")  # lands between read and write
+        return real(self, raw, **kwargs)
+
+    monkeypatch.setattr(StateDB, "replace", racing)
+    db = _open(tmp_path)
+    assert db.load() == _parsed(schedule=SCHEDULE)
+    assert db.revision() == 3
+
+
+def test_a_failing_schedule_reload_warns_once_per_revision(
+    tmp_path: Path, db: StateDB, caplog: pytest.LogCaptureFixture
+) -> None:
+    db.replace(_parsed(schedule=SCHEDULE), actor="test", source="test")
+    config = Config(_settings(tmp_path), state=db)
+    with closing(sqlite3.connect(db.path, isolation_level=None)) as conn:
+        conn.execute(
+            "INSERT INTO ruleset_revisions (created_at, actor, source, snapshot) "
+            "VALUES ('x', 't', 't', '{}')"
+        )
+        conn.execute("UPDATE rules SET body = 'not json'")
+    with caplog.at_level(logging.WARNING, logger="qbt_rules.config_loader"):
+        for _ in range(3):
+            assert config.schedule == SCHEDULE
+    assert caplog.text.count("Failed to reload the schedule") == 1
+
+
+def test_config_command_shows_config_yamls_schedule_before_the_import(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("QBT_RULES_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("QBT_RULES_CONFIG", str(tmp_path / "config.yaml"))
+    (tmp_path / "config.yaml").write_text(CONFIG, encoding="utf-8")
+    db = StateDB(tmp_path / "state.db")
+    db.migrate()
+    db.replace(_parsed(), actor="cli", source="cli")
+    result = runner.invoke(app, ["config"])
+    assert "schedule[0] = */30 * * * * -> hourly  (file)" in result.stdout

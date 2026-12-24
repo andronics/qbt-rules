@@ -99,8 +99,11 @@ class Config:
         self._schedule: list[dict[str, str]] = [
             {"cron": entry.cron, "context": entry.context} for entry in settings.schedule
         ]
-        # The worker, the scheduler and the API threads all reload through this one instance
-        self._reload_lock = threading.Lock()
+        # The worker, the scheduler and the API threads all reload and resolve through this one
+        # instance: reentrant, since get_rules holds it across its reload and its resolve
+        self._reload_lock = threading.RLock()
+        # The revision whose schedule failed to load, so the warning is logged once for it
+        self._schedule_failed: int | None = None
 
         # Resolver and cache for resolved rules (set by _load_rules)
         self._resolver: RuleResolver | None = None
@@ -198,12 +201,23 @@ class Config:
         if self.state is not None and self.schedule_override is None:
             try:
                 self.reload_rules()
+                self._schedule_failed = None
             except Exception as e:
-                logger.warning(
-                    f"Failed to reload the schedule from {self.state.path}: {e}. Using the "
-                    "schedule last loaded."
-                )
+                # Each tick retries; one warning per revision that fails, not one per tick
+                failed = self._safe_revision()
+                if failed is None or failed != self._schedule_failed:
+                    logger.warning(
+                        f"Failed to reload the schedule from {self.state.path}: {e}. Using the "
+                        "schedule last loaded."
+                    )
+                self._schedule_failed = failed
         return self._schedule
+
+    def _safe_revision(self) -> int | None:
+        try:
+            return self.state.revision() if self.state is not None else None
+        except Exception:
+            return None
 
     def is_dry_run(self) -> bool:
         """Whether dry_run (QBT_RULES_DRY_RUN, or --dry-run) is on"""
@@ -278,42 +292,45 @@ class Config:
             >>> config.get_rules(resolved=False)  # Raw rules
             [{'id': 'cleanup', 'conditions': [{'$ref': 'conditions.well-seeded'}], ...}]
         """
-        try:
-            self.reload_rules()
-        except Exception as e:
-            # Keep existing rules on error - graceful degradation
-            where = self.state.path if self.state is not None else self.rules_file
-            logger.warning(f"Failed to reload rules from {where}: {e}. Using cached rules.")
+        # Held across reload, resolve and cache, so a reload in another thread (the
+        # scheduler's tick) can't pair new rules with an old resolver or cache stale ones
+        with self._reload_lock:
+            try:
+                self.reload_rules()
+            except Exception as e:
+                # Keep existing rules on error - graceful degradation
+                where = self.state.path if self.state is not None else self.rules_file
+                logger.warning(f"Failed to reload rules from {where}: {e}. Using cached rules.")
 
-        # Return raw rules if requested
-        if not resolved:
-            return self.rules
+            # Return raw rules if requested
+            if not resolved:
+                return self.rules
 
-        # Return cached resolved rules if available
-        if self._resolved_rules_cache is not None:
+            # Return cached resolved rules if available
+            if self._resolved_rules_cache is not None:
+                return self._resolved_rules_cache
+
+            # Resolve rules and cache the result
+            if self._resolver is None:
+                # No refs block - return raw rules
+                self._resolved_rules_cache = self.rules
+            else:
+                # Resolve each rule
+                resolved_rules = []
+                for rule in self.rules:
+                    try:
+                        resolved_rule = self._resolver.resolve_rule(rule)
+                        resolved_rules.append(resolved_rule)
+                    except Exception as e:
+                        # Log error with rule id for debugging
+                        rule_id = rule.get("id", "unknown")
+                        logger.error(f"Failed to resolve rule '{rule_id}': {e}")
+                        raise  # Re-raise to surface the error
+
+                self._resolved_rules_cache = resolved_rules
+                logger.debug(f"Resolved and cached {len(resolved_rules)} rules")
+
             return self._resolved_rules_cache
-
-        # Resolve rules and cache the result
-        if self._resolver is None:
-            # No refs block - return raw rules
-            self._resolved_rules_cache = self.rules
-        else:
-            # Resolve each rule
-            resolved_rules = []
-            for rule in self.rules:
-                try:
-                    resolved_rule = self._resolver.resolve_rule(rule)
-                    resolved_rules.append(resolved_rule)
-                except Exception as e:
-                    # Log error with rule id for debugging
-                    rule_id = rule.get("id", "unknown")
-                    logger.error(f"Failed to resolve rule '{rule_id}': {e}")
-                    raise  # Re-raise to surface the error
-
-            self._resolved_rules_cache = resolved_rules
-            logger.debug(f"Resolved and cached {len(resolved_rules)} rules")
-
-        return self._resolved_rules_cache
 
 
 def load_config(path: Path | None = None, environ: dict[str, str] | None = None) -> Config:

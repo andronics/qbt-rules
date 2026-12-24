@@ -594,6 +594,19 @@ class StateDB:
             finally:
                 dest.close()
 
+    def add_audit(
+        self, actor: str, action: str, target: str | None, detail: dict[str, Any] | None = None
+    ) -> None:
+        """One audit entry, in its own transaction"""
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                insert_audit(conn, actor, action, target, detail)
+                conn.execute("COMMIT")
+            except BaseException:
+                conn.execute("ROLLBACK")
+                raise
+
     def has_audit(self, action: str) -> bool:
         """Whether any audit entry is for ``action``"""
         with self._connect() as conn:
@@ -872,7 +885,12 @@ def open_state(
         elif schedule:
             raw = {**raw, "schedule": [dict(entry) for entry in schedule]}
             audit = _schedule_audit(config_file, len(schedule))
-        revision = db.replace(raw, actor="import", source="import", original_text=text, audit=audit)
+        # Merged with config.yaml's schedule, the file's text is no longer what's stored: the
+        # revision then keeps none, so the history shows its export, schedule included
+        kept_text = None if audit is not None and not own_schedule else text
+        revision = db.replace(
+            raw, actor="import", source="import", original_text=kept_text, audit=audit
+        )
         if marker.exists():
             logger.warning(
                 f"Imported {rules_file} again into an empty state database {path} (revision "
@@ -932,20 +950,34 @@ def _import_schedule(
                 "config.yaml"
             )
         return
-    revision, raw = db.load_with_revision()
-    if raw.get("schedule"):
-        return  # a schedule already there (a restore, an import) is never merged with this one
-    if revision == 0:
-        raw = {"rules": []}
-    raw = {**raw, "schedule": [dict(entry) for entry in schedule]}
-    revision = db.replace(
-        raw,
-        actor="import",
-        source="import",
-        audit=_schedule_audit(config_file, len(schedule)),
-        if_revision=revision,
-    )
-    _schedule_imported(config_file, db.path, revision, len(schedule), was_empty)
+    for attempt in range(2):
+        revision, raw = db.load_with_revision()
+        if raw.get("schedule"):
+            # A schedule already there (an import, a restore) is never merged with this one;
+            # the audit entry still marks config.yaml's as done, so it never comes back
+            db.add_audit("import", *_schedule_audit(config_file, 0, kept=str(db.path)))
+            logger.warning(
+                f"The schedule in {config_file or 'config.yaml'} is not imported: the state "
+                f"database {db.path} has one already, which is used"
+            )
+            return
+        if revision == 0:
+            raw = {"rules": []}
+        raw = {**raw, "schedule": [dict(entry) for entry in schedule]}
+        try:
+            revision = db.replace(
+                raw,
+                actor="import",
+                source="import",
+                audit=_schedule_audit(config_file, len(schedule)),
+                if_revision=revision,
+            )
+        except RevisionConflictError:
+            if attempt:
+                raise
+            continue  # a CLI write landed meanwhile: read it and try once more
+        _schedule_imported(config_file, db.path, revision, len(schedule), was_empty)
+        return
 
 
 def _schedule_imported(

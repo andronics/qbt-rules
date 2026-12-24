@@ -139,7 +139,12 @@ def _effective_schedule(cfg: Config) -> list[tuple[str, str, str]]:
     else the state database's once it holds a ruleset (record 0009), else config.yaml's, which
     the first start imports"""
     from qbt_rules.config_loader import schedule_override
-    from qbt_rules.state import VARS_SCHEDULE_VERSION, StateDB, StateError
+    from qbt_rules.state import (
+        SCHEDULE_IMPORT_ACTION,
+        VARS_SCHEDULE_VERSION,
+        StateDB,
+        StateError,
+    )
 
     settings = [(e.cron, e.context, cfg.sources["schedule"]) for e in cfg.schedule]
     if schedule_override(cfg) is not None:
@@ -149,6 +154,8 @@ def _effective_schedule(cfg: Config) -> list[tuple[str, str, str]]:
         if db.is_empty_or_unmigrated() or db.schema_version() < VARS_SCHEDULE_VERSION:
             return settings
         entries = db.load().get("schedule") or []
+        if not entries and not db.has_audit(SCHEDULE_IMPORT_ACTION):
+            return settings  # config.yaml's, which the first start imports
     except (StateError, sqlite3.Error, ValueError, TypeError) as e:
         typer.echo(f"warning: the schedule in {cfg.state_path} can't be read: {e}", err=True)
         return settings
