@@ -736,10 +736,13 @@ class TestEditor:
         assert client.get("/api/rules/source").status_code == 200
         assert client.get("/api/jobs/job-1").status_code == 200
 
-    def test_session_only_routes_still_need_the_key(self, client: TestClient) -> None:
+    def test_a_session_reads_jobs_and_stats_but_cancels_and_scrapes_only_with_the_key(
+        self, client: TestClient
+    ) -> None:
         self.login(client)
-        assert client.get("/api/jobs").status_code == 401
-        assert client.get("/api/stats").status_code == 401
+        assert client.get("/api/jobs").status_code == 200
+        assert client.get("/api/stats").status_code == 200
+        assert client.delete("/api/jobs/job-1").status_code == 401
 
     def test_session_write_needs_the_csrf_token(self, client: TestClient, config_dir: Path) -> None:
         self.login(client)

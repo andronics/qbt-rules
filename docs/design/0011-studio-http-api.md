@@ -67,3 +67,4 @@ this record's change log. Wiki: HTTP-API-Reference, Security, Dashboard.
 |---|---|
 | 2026-12-23 | Proposed |
 | 2026-12-24 | Approved by the user. |
+| 2026-12-24 | Phase 6 read routes built. `GET /api/contexts` gives `source` as a list (`rule`, `schedule`, or both). `GET /api/stats/daily` takes `from`, `to`, `by` (day, context, rule) and `context`. Rules and refs return `{revision, rules/rule/refs/ref}` with `raw`, `resolved` and `resolve_error`. `/api/jobs` and `/api/stats` accept a session. No role checks yet: `require_role` replaces `KeyOrSession` on the studio router when roles exist. |

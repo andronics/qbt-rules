@@ -1145,6 +1145,513 @@
         ]
       }
     },
+    "/api/stats/daily": {
+      "get": {
+        "tags": [
+          "studio"
+        ],
+        "summary": "The daily rollup of finished jobs",
+        "description": "Counted when a job finishes and kept past `queue.cleanup_after`. At most a year;\nby default the last 30 days.",
+        "operationId": "stats_daily_api_stats_daily_get",
+        "security": [
+          {
+            "APIKeyQuery": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "First day (UTC), YYYY-MM-DD",
+              "title": "From"
+            },
+            "description": "First day (UTC), YYYY-MM-DD"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Last day (UTC), YYYY-MM-DD; default today",
+              "title": "To"
+            },
+            "description": "Last day (UTC), YYYY-MM-DD; default today"
+          },
+          {
+            "name": "by",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Group by day, context or rule",
+              "default": "day",
+              "title": "By"
+            },
+            "description": "Group by day, context or rule"
+          },
+          {
+            "name": "context",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only jobs with this context",
+              "title": "Context"
+            },
+            "description": "Only jobs with this context"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DailyStats"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/contexts": {
+      "get": {
+        "tags": [
+          "studio"
+        ],
+        "summary": "The contexts rules and the schedule refer to",
+        "description": "Each with its source: `rule`, `schedule` or both. A job with no context is not one.",
+        "operationId": "contexts_api_contexts_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Contexts"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyQuery": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    },
+    "/api/refs": {
+      "get": {
+        "tags": [
+          "studio"
+        ],
+        "summary": "Every reusable ref, raw and resolved",
+        "description": "Grouped by `kind` (conditions, actions, vars, meta); `resolved` is null with\n`resolve_error` when the block does not resolve (or uses `${rule.*}`, which only a rule\ncan supply). The revision is also the `ETag`.",
+        "operationId": "refs_list_api_refs_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefList"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyQuery": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    },
+    "/api/refs/{kind}/{name}": {
+      "get": {
+        "tags": [
+          "studio"
+        ],
+        "summary": "One reusable ref, raw and resolved",
+        "operationId": "refs_one_api_refs__kind___name__get",
+        "security": [
+          {
+            "APIKeyQuery": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Kind"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefOne"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/analysis/refs": {
+      "get": {
+        "tags": [
+          "studio"
+        ],
+        "summary": "Where refs are used, unused, copied inline or repeated, and the order check",
+        "description": "`where_used` (the rules and refs using each ref and var), `undefined`, `unused`\n(unreachable from any rule), `inline_copies` (blocks a ref already holds),\n`repeated_blocks` (identical blocks in several places, not yet a ref) and `order_check`\n(rules an earlier `stop_on_match` rule always takes the torrent from).",
+        "operationId": "analysis_refs_api_analysis_refs_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefAnalysis"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyQuery": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    },
+    "/api/rules": {
+      "get": {
+        "tags": [
+          "studio"
+        ],
+        "summary": "The ruleset as JSON, raw and resolved",
+        "description": "In execution order. `raw` is as stored, `resolved` has its refs and vars expanded\n(null with `resolve_error` when it does not resolve). The revision is also the `ETag`.",
+        "operationId": "rules_list_api_rules_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleList"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyQuery": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    },
+    "/api/rules/{rule_id}": {
+      "get": {
+        "tags": [
+          "studio"
+        ],
+        "summary": "One rule, raw and resolved",
+        "operationId": "rules_one_api_rules__rule_id__get",
+        "security": [
+          {
+            "APIKeyQuery": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "rule_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Rule Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleOne"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/metrics": {
       "get": {
         "tags": [
@@ -1345,6 +1852,101 @@
           "current"
         ],
         "title": "Conflict"
+      },
+      "ContextEntry": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "source": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "rule",
+                "schedule"
+              ]
+            },
+            "type": "array",
+            "title": "Source",
+            "description": "What refers to it: a rule's context, a schedule entry's, or both"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "source"
+        ],
+        "title": "ContextEntry"
+      },
+      "Contexts": {
+        "properties": {
+          "contexts": {
+            "items": {
+              "$ref": "#/components/schemas/ContextEntry"
+            },
+            "type": "array",
+            "title": "Contexts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "contexts"
+        ],
+        "title": "Contexts"
+      },
+      "DailyStats": {
+        "properties": {
+          "from": {
+            "type": "string",
+            "title": "From",
+            "description": "First day, a UTC date"
+          },
+          "to": {
+            "type": "string",
+            "title": "To",
+            "description": "Last day, a UTC date"
+          },
+          "by": {
+            "type": "string",
+            "enum": [
+              "day",
+              "context",
+              "rule"
+            ],
+            "title": "By"
+          },
+          "context": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context",
+            "description": "The context the rows are narrowed to, if any"
+          },
+          "rows": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Rows",
+            "description": "by=day or context: jobs, failures, run_seconds, torrents_processed, actions_executed, actions_skipped; by=rule: rule, matched, actions_executed, actions_skipped, errors"
+          }
+        },
+        "type": "object",
+        "required": [
+          "from",
+          "to",
+          "by",
+          "context",
+          "rows"
+        ],
+        "title": "DailyStats"
       },
       "ErrorBody": {
         "properties": {
@@ -1862,6 +2464,255 @@
           "processing_jobs"
         ],
         "title": "QueueHealth"
+      },
+      "RefAnalysis": {
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "where_used": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "type": "object"
+            },
+            "type": "object",
+            "title": "Where Used"
+          },
+          "undefined": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Undefined"
+          },
+          "unused": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Unused"
+          },
+          "inline_copies": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Inline Copies"
+          },
+          "repeated_blocks": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Repeated Blocks"
+          },
+          "order_check": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Order Check"
+          }
+        },
+        "type": "object",
+        "required": [
+          "revision",
+          "where_used",
+          "undefined",
+          "unused",
+          "inline_copies",
+          "repeated_blocks",
+          "order_check"
+        ],
+        "title": "RefAnalysis"
+      },
+      "RefList": {
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "refs": {
+            "items": {
+              "$ref": "#/components/schemas/RefView"
+            },
+            "type": "array",
+            "title": "Refs"
+          }
+        },
+        "type": "object",
+        "required": [
+          "revision",
+          "refs"
+        ],
+        "title": "RefList"
+      },
+      "RefOne": {
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "ref": {
+            "$ref": "#/components/schemas/RefView"
+          }
+        },
+        "type": "object",
+        "required": [
+          "revision",
+          "ref"
+        ],
+        "title": "RefOne"
+      },
+      "RefView": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "raw": {
+            "title": "Raw"
+          },
+          "resolved": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved",
+            "description": "Refs and vars expanded; null on error"
+          },
+          "resolve_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolve Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "name",
+          "raw",
+          "resolved",
+          "resolve_error"
+        ],
+        "title": "RefView"
+      },
+      "RuleList": {
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "title": "Revision",
+            "description": "The ruleset revision (also the ETag header)"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/RuleView"
+            },
+            "type": "array",
+            "title": "Rules"
+          }
+        },
+        "type": "object",
+        "required": [
+          "revision",
+          "rules"
+        ],
+        "title": "RuleList"
+      },
+      "RuleOne": {
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "rule": {
+            "$ref": "#/components/schemas/RuleView"
+          }
+        },
+        "type": "object",
+        "required": [
+          "revision",
+          "rule"
+        ],
+        "title": "RuleOne"
+      },
+      "RuleView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "position": {
+            "type": "integer",
+            "title": "Position"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "raw": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Raw",
+            "description": "As stored, $refs and ${vars} unexpanded"
+          },
+          "resolved": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved",
+            "description": "With refs and vars expanded; null on error"
+          },
+          "resolve_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolve Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "position",
+          "enabled",
+          "raw",
+          "resolved",
+          "resolve_error"
+        ],
+        "title": "RuleView"
       },
       "RulesFile": {
         "properties": {

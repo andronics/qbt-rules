@@ -134,6 +134,23 @@ class RuleResolver:
         """
         return self.meta.get(kind, {}).get(name, {})
 
+    def resolve_block(self, kind: str, body: Any) -> Any:
+        """
+        Resolve one reusable block on its own: expand its $refs, then substitute ${vars.*}
+
+        Args:
+            kind: 'conditions' or 'actions' (its $refs may only point at the same group)
+            body: The block as stored under refs.<kind>.<name>
+
+        Raises:
+            The errors resolve_rule raises; also for a ${rule.*} token, which only a rule
+            can supply
+        """
+        expanded = self._expand_refs(
+            copy.deepcopy(body), ref_stack=set(), allowed_groups=[kind], path=f"refs.{kind}"
+        )
+        return self._substitute_tokens(expanded, {})
+
     def resolve_rule(self, rule: dict[str, Any]) -> dict[str, Any]:
         """
         Fully resolve a rule: expand refs, then substitute variables
