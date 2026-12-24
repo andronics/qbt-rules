@@ -95,6 +95,8 @@ RULES_FILENAME = "rules.yml"
 DB_FILENAME = "qbt-rules.db"
 # The state database (record 0009): the ruleset and its revisions
 STATE_DB_FILENAME = "state.db"
+# Backup archives (record 0012), in the state directory unless backup.path says otherwise
+BACKUP_DIRNAME = "backups"
 # The rules editor's backups of rules.yml, in the state directory
 HISTORY_DIRNAME = ".history"
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")
@@ -230,6 +232,39 @@ SETTINGS = Settings(
             "",
             "The state database (SQLite): the rules and their revisions. Empty: `state.db` in "
             "`state_dir`. A relative path is relative to `state_dir`. Read at start only.",
+        ),
+        Setting(
+            "backup.enabled",
+            False,
+            "Write a backup archive of the state database on `backup.schedule`, keeping the "
+            "newest `backup.keep`.",
+        ),
+        Setting(
+            "backup.path",
+            "",
+            "Directory for backup archives, scheduled and `qbt-rules backup create`'s, and the "
+            "automatic pre-restore archive. Empty: `backups` in `state_dir` "
+            "(`/var/lib/qbt-rules/backups`). A relative path is relative to `state_dir`. The "
+            "archives hold the rules and the audit log: keep the directory private.",
+        ),
+        Setting(
+            "backup.keep",
+            7,
+            "Scheduled-style archives (`qbt-rules-backup-*.tar.gz`) kept in `backup.path`; older "
+            "ones are deleted. Pre-restore archives and other files are never deleted.",
+            check=positive,
+        ),
+        Setting(
+            "backup.schedule",
+            "0 3 * * *",
+            "When the scheduler writes a backup, as a cron expression (with `backup.enabled`).",
+            check=_cron,
+        ),
+        Setting(
+            "backup.max_upload_mb",
+            64,
+            "The largest backup archive a restore accepts, in MB.",
+            check=positive,
         ),
         Setting(
             "server.api_key",
@@ -451,6 +486,12 @@ class Config:
     schedule: tuple[ScheduleEntry, ...] = ()
     # The state database (record 0009); a default keeps Configs built by hand working
     state_path: Path = Path(DEFAULT_STATE_DIR / STATE_DB_FILENAME)
+    # Backups (record 0012)
+    backup_enabled: bool = False
+    backup_path: Path = Path(DEFAULT_STATE_DIR / BACKUP_DIRNAME)
+    backup_keep: int = 7
+    backup_schedule: str = "0 3 * * *"
+    backup_max_upload_mb: int = 64
     # Deprecated spellings in use (the server.* aliases): the server logs each at startup.
     warnings: tuple[str, ...] = ()
     # Setting key -> where its value came from ("default", "file", an env var name).
@@ -523,6 +564,7 @@ def load_config(path: Path | None = None, environ: Mapping[str, str] | None = No
     rules_file = under(state_dir, "rules.file", RULES_FILENAME)
     sqlite_path = under(state_dir, "queue.sqlite_path", DB_FILENAME)
     state_path = under(state_dir, "state.path", STATE_DB_FILENAME)
+    backup_path = under(state_dir, "backup.path", BACKUP_DIRNAME)
     log_name = r.str("logging.file")
     log_file = state_dir / log_name if log_name else None
 
@@ -579,6 +621,11 @@ def load_config(path: Path | None = None, environ: Mapping[str, str] | None = No
             for item in r.sections("schedule")
         ),
         state_path=state_path,
+        backup_enabled=r.bool("backup.enabled"),
+        backup_path=backup_path,
+        backup_keep=r.int("backup.keep"),
+        backup_schedule=r.str("backup.schedule"),
+        backup_max_upload_mb=r.int("backup.max_upload_mb"),
         warnings=tuple(warnings),
         sources=sources,
         values=values,
@@ -644,7 +691,14 @@ def _is_legacy(value: str) -> bool:
     return path == LEGACY_DIR or LEGACY_DIR in path.parents
 
 
-_PATH_SETTINGS = ("state_dir", "rules.file", "state.path", "queue.sqlite_path", "logging.file")
+_PATH_SETTINGS = (
+    "state_dir",
+    "rules.file",
+    "state.path",
+    "backup.path",
+    "queue.sqlite_path",
+    "logging.file",
+)
 
 
 def _refused_legacy_paths(data: Mapping[str, Any], env: Mapping[str, str]) -> list[str]:

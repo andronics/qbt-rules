@@ -89,6 +89,12 @@ chmod 600 ./config/config.yaml
 
 `logging.trace_mode: true` (`QBT_RULES_LOGGING_TRACE_MODE=true`) logs every field access and API response, which can include tracker URLs with embedded passkeys, torrent names, and tag contents. Before sharing trace logs — in a bug report, a support channel, or a GitHub issue — scrub anything that looks like a tracker announce URL or credential, the same way you'd sanitize `config.yaml` before sharing it (see [Contributing](Contributing)'s issue-reporting guidance).
 
+### Backup Archives
+
+A backup archive (`qbt-rules backup create`, the scheduled backups, a restore's pre-restore archive) holds every rule, ref and revision and the audit log (who changed what): treat it as sensitive. It holds no secrets (they are never in the state database) and not the job queue. Archives are created mode `0600`, and `backup.path` is created `0700` when qbt-rules makes it (an existing directory keeps its mode: make it private yourself); keep copies elsewhere just as private. Archives are not encrypted.
+
+The `sha256` in an archive's manifest detects corruption, **not tampering**: it travels inside the same archive, so anyone who can edit the archive can fix up the checksum. Restore only archives you made. A restore still treats every archive as hostile: the file size is capped (`backup.max_upload_mb`, 64 MB), the decompressed stream and each member are capped (512 MB), only `manifest.json` and `state.db` are read and nothing is extracted by a path taken from the archive, and the database is opened only as a scratch copy (with SQLite's defensive mode and an untrusted schema) where `PRAGMA integrity_check` runs and its tables, indexes and triggers must be exactly those qbt-rules creates for its schema version. The restored rules must pass the same checks as a save. Nothing on the live database changes until all of that passes, and the restore runs in one transaction after writing a pre-restore archive.
+
 ## Hardening
 
 - **Container:** the entrypoint starts as root only to `chown` the state directory to `PUID:PGID` (default `1000:1000`), then drops to that user for good. [contrib/docker/compose.yml](https://github.com/andronics/qbt-rules/blob/main/contrib/docker/compose.yml) adds a read-only root filesystem, `no-new-privileges`, and drops every capability except the few the entrypoint needs (`CHOWN`, `SETUID`, `SETGID`, `DAC_OVERRIDE`, `FOWNER`).

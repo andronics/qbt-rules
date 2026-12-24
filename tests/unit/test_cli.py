@@ -155,7 +155,8 @@ def test_config_masks_a_set_key_and_lists_the_schedule(write_config: Callable[..
     assert "server.api_key = ******** (set)  (file)" in result.stdout
     assert "schedule[0] = 0 * * * * -> hourly  (file)" in result.stdout
     # One line per item: the list itself isn't printed as a setting
-    assert "schedule =" not in result.stdout
+    # (backup.schedule, a plain setting, is printed: it is not the list)
+    assert not any(line.startswith("schedule =") for line in result.stdout.splitlines())
     assert "warning:" not in result.stderr
 
 
@@ -509,6 +510,38 @@ def _validate(directory: Path, rules: str | None, *extra: str) -> Any:
     if rules is not None:
         (directory / "rules.yml").write_text(rules, encoding="utf-8")
     return runner.invoke(app, ["validate", "-c", str(directory / "config.yaml"), *extra])
+
+
+def test_validate_without_a_file_checks_the_state_database(rules_dir: Path) -> None:
+    import yaml
+
+    from qbt_rules.state import StateDB
+
+    db = StateDB(rules_dir / "state.db")
+    db.migrate()
+    db.replace(yaml.safe_load(VALID_RULES), actor="test", source="test")
+    # rules.yml says something else (and is broken): the database is what the server runs
+    result = _validate(rules_dir, "rules: [broken\n")
+    assert result.exit_code == 0, result.output
+    assert f"Rules: {rules_dir / 'state.db'}: 2 rule(s), 0 error(s)" in result.stdout
+
+    explicit = runner.invoke(
+        app, ["validate", str(rules_dir / "rules.yml"), "-c", str(rules_dir / "config.yaml")]
+    )
+    assert explicit.exit_code == 1
+
+
+def test_validate_without_a_file_refuses_a_newer_database(rules_dir: Path) -> None:
+    import sqlite3
+    from contextlib import closing
+
+    from qbt_rules.state import SCHEMA_VERSION
+
+    with closing(sqlite3.connect(rules_dir / "state.db")) as conn:
+        conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION + 1}")
+    result = _validate(rules_dir, VALID_RULES)
+    assert result.exit_code == 1
+    assert "newer than this qbt-rules knows" in result.output
 
 
 def test_validate_passes_a_good_file(rules_dir: Path) -> None:

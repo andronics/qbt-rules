@@ -254,13 +254,15 @@ The dashboard's rules editor (`/rules/edit`) is a static page; everything it sho
 |-----------------|--------------|
 | `GET /api/rules/source` | The rules as YAML text, exported from the state database: `{content, etag, modified_at, size, path, editable, readonly_reason}`, with an `ETag` header. The ETag is the ruleset's revision number (`"0"` before the first), `path` the state database |
 | `POST /api/rules/validate` | Validate a candidate without saving it. Body `{"content": "<yaml>"}`; returns `{valid, issues, counts, summary}`, each issue with its severity, message, path and line/column |
-| `PUT /api/rules/source` | **Deprecated** (the Studio's structured edits replace it). Replace every rule and ref with the YAML text, as one new revision. Body `{"content": "<yaml>"}` plus an `If-Match` header (or `"etag"` in the body) holding the ETag the edit started from. `200` saved or unchanged; `400` no content; `403` saving is turned off (`server.editor_enabled: false`) or the state database isn't writable; `412` the rules changed since that ETag (the response carries the current version); `422` validation found errors, or a value the database can't hold; `428` no ETag sent. Unchanged means the text parses to the rules already stored: no revision is added. Comments are kept only in the revision's own text, not in the next export |
+| `PUT /api/rules/source` | **Deprecated** (the Studio's structured edits replace it). Replace every rule and ref with the YAML text, as one new revision. Body `{"content": "<yaml>"}` plus an `If-Match` header (or `"etag"` in the body) holding the ETag the edit started from. `200` saved or unchanged; `400` no content; `403` saving is turned off (`server.editor_enabled: false`) or the state database isn't writable; `412` the rules changed since that ETag (the response carries the current version); `422` validation found errors, or a value the database can't hold; `428` no ETag sent; `503` the state database is busy (another write holds it): try again. The reply's ETag is the revision this save made, even if another save lands right after. Unchanged means the text parses to the rules already stored: no revision is added. Comments are kept only in the revision's own text, not in the next export |
 | `GET /api/rules/history` | The earlier revisions, newest first: `{versions: [{id, saved_at, size}]}`, `id` the revision number |
-| `GET /api/rules/history/<id>` | One revision's text: what it was saved or imported from, else its export (restore it by saving it); `404` if there's no such revision |
+| `GET /api/rules/history/<id>` | One revision's text: what it was saved or imported from, else its export (restore it by saving it); `404` if there's no such revision (any id that isn't a revision number, however long) |
 | `GET /api/rules/catalog` | The fields, operators and action types the engine supports (the editor's autocomplete), plus the contexts `config.yaml`'s schedule fires |
 | `GET /api/config/source` | `config.yaml` as text, read-only, with credentials masked |
 
 They answer `503` when the server was started without a config to edit.
+
+There are no backup routes yet: record 0011's `POST /api/backup` and `POST /api/backup/restore` are admin-only, and come with the roles of record 0010. Until then, back up and restore with the CLI's [`qbt-rules backup`](CLI-Reference) commands.
 
 ## Authentication
 

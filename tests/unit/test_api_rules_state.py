@@ -215,3 +215,36 @@ def test_a_locked_database_is_503(client: TestClient, monkeypatch: pytest.Monkey
     monkeypatch.setattr(StateDB, "replace", locked)
     response = _put(client, RULES.replace("id: a", "id: b"), "1")
     assert response.status_code == 503
+
+
+@pytest.mark.parametrize("version", ["9" * 19, "9" * 30, "9" * 5000])
+def test_an_oversized_history_id_is_404_not_500(client: TestClient, version: str) -> None:
+    assert client.get(f"/api/rules/history/{version}", headers=KEY).status_code == 404
+
+
+def test_an_oversized_etag_is_412_not_500(client: TestClient) -> None:
+    response = _put(client, RULES.replace("id: a", "id: b"), "9" * 30)
+    assert response.status_code == 412
+
+
+def test_the_save_reply_etag_is_the_revision_it_made(
+    client: TestClient, db: StateDB, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Another save lands right after this one: the reply must still name this one's revision
+    real = StateDB.replace
+
+    def replace_then_another(self: StateDB, raw: dict[str, Any], **kwargs: Any) -> int:
+        made = real(self, raw, **kwargs)
+        other = yaml.safe_load(RULES.replace("id: a", "id: other"))
+        real(self, other, actor="someone", source="editor")
+        return made
+
+    monkeypatch.setattr(StateDB, "replace", replace_then_another)
+    response = _put(client, RULES.replace("id: a", "id: b"), "1")
+    data = _json(response)
+    assert data["saved"] is True
+    assert data["etag"] == "2"
+    assert response.headers["ETag"] == '"2"'
+    assert db.revision() == 3
+    assert data["modified_at"] == db.revision_created_at(2)
+    assert data["size"] == len(export_yaml(db.revision_snapshot(2) or {}).encode("utf-8"))

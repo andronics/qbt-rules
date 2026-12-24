@@ -13,6 +13,8 @@ needed, since QueueManager.enqueue() has no such coupling.
 import logging
 import threading
 import time
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from croniter import croniter
@@ -21,6 +23,15 @@ from qbt_rules import metrics
 from qbt_rules.queue_manager import QueueManager
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class Task:
+    """Work the scheduler runs itself on a cron (the scheduled backup), not a queued job"""
+
+    name: str
+    cron: str
+    run: Callable[[], object]
 
 
 class Scheduler:
@@ -36,7 +47,11 @@ class Scheduler:
     """
 
     def __init__(
-        self, queue: QueueManager, entries: list[dict[str, str]], poll_interval: float = 30.0
+        self,
+        queue: QueueManager,
+        entries: list[dict[str, str]],
+        poll_interval: float = 30.0,
+        tasks: Sequence[Task] = (),
     ):
         """
         Initialize scheduler
@@ -46,6 +61,7 @@ class Scheduler:
             entries: List of {'cron': str, 'context': str} dicts, already
                      validated (config.SETTINGS' schedule, on interpose)
             poll_interval: Seconds between checks for due entries (default: 30.0)
+            tasks: Work run in this thread on a cron (backup.schedule), each fire logged
         """
         self.queue = queue
         self.poll_interval = poll_interval
@@ -68,11 +84,21 @@ class Scheduler:
                 }
             )
 
-        logger.info(f"Scheduler initialized with {len(self._entries)} entries")
+        self._tasks: list[dict[str, Any]] = []
+        for task in tasks:
+            cron_iter = croniter(task.cron, now)
+            self._tasks.append(
+                {"task": task, "iter": cron_iter, "next_fire": cron_iter.get_next(float)}
+            )
+
+        logger.info(
+            f"Scheduler initialized with {len(self._entries)} entries and {len(self._tasks)} "
+            "task(s)"
+        )
 
     def start(self) -> None:
         """Start scheduler thread"""
-        if not self._entries:
+        if not self.has_entries:
             logger.info("No schedule entries configured, scheduler not started")
             return
 
@@ -112,7 +138,7 @@ class Scheduler:
 
     @property
     def has_entries(self) -> bool:
-        return bool(self._entries)
+        return bool(self._entries or self._tasks)
 
     def run(self, stop: threading.Event) -> None:
         """
@@ -161,6 +187,10 @@ class Scheduler:
                     if now >= entry["next_fire"]:
                         self._fire(entry)
                         entry["next_fire"] = entry["iter"].get_next(float)
+                for slot in self._tasks:
+                    if now >= slot["next_fire"]:
+                        self._run_task(slot["task"])
+                        slot["next_fire"] = slot["iter"].get_next(float)
 
                 stop.wait(self.poll_interval)
 
@@ -191,6 +221,14 @@ class Scheduler:
                 f"Failed to enqueue scheduled job (context={entry['context']}): {e}", exc_info=True
             )
             metrics.record_scheduler_fire(False)
+
+    def _run_task(self, task: Task) -> None:
+        """Run a due task; a failure is logged and the next fire still comes"""
+        try:
+            task.run()
+            logger.info(f"Scheduled task done: {task.name} (cron={task.cron})")
+        except Exception as e:
+            logger.error(f"Scheduled task failed: {task.name}: {e}", exc_info=True)
 
     def __repr__(self) -> str:
         return f"<Scheduler running={self.running} entries={len(self._entries)}>"

@@ -259,7 +259,24 @@ def build_services(config: Config) -> Services:
         cleanup_after=config.cleanup_after,
         state=rules.state,
     )
-    scheduler = Scheduler(queue=queue, entries=rules.schedule)
+    tasks = []
+    if config.backup_enabled and rules.state is not None:
+        from qbt_rules.backup import scheduled_backup
+        from qbt_rules.scheduler import Task
+
+        state = rules.state
+        tasks.append(
+            Task(
+                "backup",
+                config.backup_schedule,
+                lambda: scheduled_backup(state, config.backup_path, config.backup_keep),
+            )
+        )
+        logger.info(
+            f"Scheduled backups: {config.backup_schedule} into {config.backup_path}, keeping "
+            f"{config.backup_keep}"
+        )
+    scheduler = Scheduler(queue=queue, entries=rules.schedule, tasks=tasks)
     close: Callable[[], None] | None = getattr(queue, "close", None)
     return Services(queue=queue, worker=worker, rules=rules, scheduler=scheduler, close=close)
 

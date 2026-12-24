@@ -48,8 +48,13 @@ jobs_app = typer.Typer(help="Jobs on the running server.", no_args_is_help=True)
 rules_app = typer.Typer(
     help="The rules: list them, and export or import them as YAML.", no_args_is_help=True
 )
+backup_app = typer.Typer(
+    help="Backup archives of the state database: create, list, verify and restore them.",
+    no_args_is_help=True,
+)
 app.add_typer(jobs_app, name="jobs")
 app.add_typer(rules_app, name="rules")
+app.add_typer(backup_app, name="backup")
 
 ConfigOption = Annotated[
     Path | None,
@@ -221,13 +226,17 @@ def validate(
     rules_file: Annotated[
         Path | None,
         typer.Argument(
-            help="The rules file to check (default: rules.file, rules.yml in the state directory).",
+            help="A rules file to check (default: the rules in the state database, or before "
+            "the first start has imported it, rules.file).",
             show_default=False,
         ),
     ] = None,
     config: ConfigOption = None,
 ) -> None:
     """Check the settings and the rules without running anything. Exits 1 on any error.
+
+    Without FILE, the rules checked are the state database's (state.path), those the server
+    runs; before the first start has imported rules.yml, rules.file.
 
     Each problem is printed as `FILE:LINE:COLUMN: SEVERITY: MESSAGE (PATH)`. The checks are
     the dashboard's rules editor's: YAML syntax, structure, `$ref` resolution, then operators,
@@ -256,9 +265,28 @@ def validate(
     for problem in (*cfg.warnings, *cfg.problems):
         report("warning", problem)
 
-    path = rules_file or cfg.rules_file
+    from qbt_rules.state import StateDB, StateError, export_yaml
+
+    path: Path = rules_file or cfg.rules_file
+    text: str | None = None
+    from_db = False
+    if rules_file is None:
+        # The rules the server runs: the state database's, once the first start imported them
+        db = StateDB(cfg.state_path)
+        try:
+            if not db.is_empty_or_unmigrated():
+                path, from_db = cfg.state_path, True
+                text = export_yaml(db.load())
+        except StateError as e:
+            report("error", str(e))
+            _fail(f"validation failed: {errors} error(s)")
+        except (sqlite3.Error, ValueError, TypeError, RecursionError) as e:
+            # A damaged row (not JSON) as much as a database SQLite can't read
+            report("error", f"{cfg.state_path}: {e}")
+            _fail(f"validation failed: {errors} error(s)")
     try:
-        text = path.read_text(encoding="utf-8")
+        if not from_db:
+            text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
         text = None
         report("warning", f"{path} does not exist: no rules (the rules editor creates it)")
@@ -277,7 +305,9 @@ def validate(
             },
         )
         for issue in result["issues"]:
-            where = f"{path}:{issue['line']}:{issue['column']}" if issue["line"] else f"{path}"
+            # Lines of the database's export mean nothing to the user: the path is enough
+            line = issue["line"] and not from_db
+            where = f"{path}:{issue['line']}:{issue['column']}" if line else f"{path}"
             node = f" ({issue['path']})" if issue["path"] else ""
             typer.echo(f"{where}: {issue['severity']}: {issue['message']}{node}")
         errors += result["counts"]["error"]
@@ -424,6 +454,183 @@ def import_rules(
     except sqlite3.Error as e:
         _fail(f"{cfg.state_path}: {e}", EXIT_USAGE)
     typer.echo(f"Imported {source} into {cfg.state_path}: revision {revision}")
+
+
+# -- backups -----------------------------------------------------------------------------------
+
+
+class RestoreScope(StrEnum):
+    rules = "rules"
+    all = "all"
+
+
+ArchiveArgument = Annotated[
+    Path, typer.Argument(metavar="FILE", help="The backup archive.", show_default=False)
+]
+
+
+@contextmanager
+def _state_errors(cfg: Config) -> Iterator[None]:
+    """A refused archive or database: one line and exit 2"""
+    from qbt_rules.state import StateError
+
+    try:
+        yield
+    except StateError as e:
+        _fail(str(e), EXIT_USAGE)
+    except sqlite3.Error as e:
+        _fail(f"{cfg.state_path}: {e}", EXIT_USAGE)
+
+
+@backup_app.command("create")
+def backup_create(
+    target: Annotated[
+        Path | None,
+        typer.Argument(
+            metavar="[FILE]",
+            help="Where to write it: a new file, or a directory (default: backup.path).",
+            show_default=False,
+        ),
+    ] = None,
+    config: ConfigOption = None,
+) -> None:
+    """Write a backup archive of the state database (state.path), mode 0600.
+
+    A .tar.gz of manifest.json and an SQLite online-backup copy of the database, taken
+    consistently while the server runs. Rules, refs, revisions and the audit log are in it; the
+    job queue and secrets are not. Into backup.path (the default), older scheduled-style
+    archives past backup.keep are then deleted. An existing file is never overwritten.
+    """
+    from qbt_rules.backup import create_backup, scheduled_backup
+    from qbt_rules.state import StateDB
+
+    cfg = _load(config)
+    with _state_errors(cfg):
+        if target is None:
+            path = scheduled_backup(StateDB(cfg.state_path), cfg.backup_path, cfg.backup_keep)
+        else:
+            path = create_backup(StateDB(cfg.state_path), target)
+    typer.echo(f"Backup written: {path}")
+
+
+@backup_app.command("list")
+def backup_list(json_output: JsonOption = False, config: ConfigOption = None) -> None:
+    """List the archives in backup.path, oldest first: scheduled-style and pre-restore ones."""
+    from qbt_rules.backup import list_archives
+
+    cfg = _load(config)
+    try:
+        entries = list_archives(cfg.backup_path)
+    except OSError as e:
+        _fail(f"cannot read {cfg.backup_path}: {e.strerror or e}", EXIT_USAGE)
+    if json_output:
+        cli_ui.print_json([e.to_dict() for e in entries])
+        return
+    if not entries:
+        cli_ui.print_message(f"No backup archives in {cfg.backup_path}")
+        return
+    cli_ui.print_table(
+        headers=["Created", "Kind", "Size", "File"],
+        rows=[[e.created, e.kind, e.size, e.path.name] for e in entries],
+        title=f"Backups in {cfg.backup_path}:",
+    )
+
+
+def _summary(manifest: dict[str, Any], counts: dict[str, int]) -> str:
+    return (
+        f"made {manifest['created']} by qbt-rules {manifest.get('app_version', '?')}, schema "
+        f"{manifest['schema_version']}: {counts['rules']} rule(s), {counts['refs']} ref(s), "
+        f"{counts['revisions']} revision(s), {counts['settings']} setting(s), "
+        f"{counts['audit']} audit entries"
+    )
+
+
+@backup_app.command("verify")
+def backup_verify(file: ArchiveArgument, config: ConfigOption = None) -> None:
+    """Check an archive as a restore would, changing nothing. Exits 2 if it is refused.
+
+    The size caps, the two known members, the manifest and its sha256 (corruption, not
+    tampering), PRAGMA integrity_check and the schema on a scratch copy, a schema no newer than
+    this version's (an older one is migrated, on the copy), and the rules' structure.
+    """
+    from qbt_rules.backup import checked_archive, max_bytes
+
+    cfg = _load(config)
+    with (
+        _state_errors(cfg),
+        checked_archive(file, max_bytes=max_bytes(cfg.backup_max_upload_mb)) as checked,
+    ):
+        typer.echo(f"OK: {file}: {_summary(checked.manifest, checked.counts)}")
+
+
+def _print_preview(found: dict[str, Any]) -> None:
+    now, then = found["current"]["counts"], found["archive"]["counts"]
+    cli_ui.print_table(
+        headers=["", "Now", "In the archive"],
+        rows=[[name, now[name], then[name]] for name in then],
+        title=f"Restore preview (scope {found['scope']}):",
+    )
+    for label, change in found["diff"].items():
+        for kind in ("added", "removed", "changed"):
+            if change[kind]:
+                typer.echo(f"  {label} {kind}: {', '.join(change[kind])}")
+        if change.get("reordered"):
+            typer.echo(f"  {label}: the order changes")
+    if found["scope"] == "all":
+        typer.echo("  settings and the audit log are replaced too")
+
+
+@backup_app.command("restore")
+def backup_restore(
+    file: ArchiveArgument,
+    scope: Annotated[
+        RestoreScope,
+        typer.Option(
+            "--scope",
+            help="rules: the rules, refs and the rest of the ruleset. all: also settings and "
+            "the audit log.",
+        ),
+    ] = RestoreScope.rules,
+    yes: Annotated[
+        bool, typer.Option("--yes", "-y", help="Restore without asking, after the preview.")
+    ] = False,
+    config: ConfigOption = None,
+) -> None:
+    """Restore an archive into the state database, after checking it and showing a preview.
+
+    Checked as `backup verify` checks it; a refused archive changes nothing and exits 2.
+    Before anything changes, the current state is written to backup.path as
+    qbt-rules-pre-restore-<time>.tar.gz, which pruning never deletes. The rows are then copied
+    in one transaction, as a new revision, with an audit entry; a running server picks the
+    rules up on its next job. Revisions are kept: the restore adds one.
+    """
+    from qbt_rules.backup import checked_archive, max_bytes, preview, restore_backup
+    from qbt_rules.state import StateDB
+
+    cfg = _load(config)
+    db = StateDB(cfg.state_path)
+    with _state_errors(cfg):
+        db.check_schema()
+        workdir = cfg.state_path.parent if cfg.state_path.parent.is_dir() else None
+        with checked_archive(
+            file, max_bytes=max_bytes(cfg.backup_max_upload_mb), workdir=workdir
+        ) as checked:
+            typer.echo(f"{file}: {_summary(checked.manifest, checked.counts)}")
+            _print_preview(preview(db, checked, scope.value))
+            if not yes and not typer.confirm("Restore it?", default=False):
+                _fail("not restored: nothing changed")
+            done = restore_backup(
+                db,
+                checked,
+                scope=scope.value,
+                actor="cli",
+                backup_dir=cfg.backup_path,
+                source_name=file.name,
+            )
+    typer.echo(
+        f"Restored {file} into {cfg.state_path}: revision {done.revision}; the state before is "
+        f"in {done.pre_restore}"
+    )
 
 
 # -- the running server ------------------------------------------------------------------------

@@ -219,6 +219,21 @@ Everything that changed in 0.11, the settings, the CLI and the qBittorrent hook 
 
 The container `chown`s the state directory to `PUID:PGID` on start, when the directory itself belongs to someone else, so `rules.yml` there is the server's to save; `/etc/qbt-rules` is never touched and can stay read-only. Two things to expect on the first start: finished jobs older than `queue.cleanup_after` (default `7d`) are deleted, which 0.10.1 never did (the old database on `/config` is untouched, for rollback), and the log goes to the console (`docker compose logs`), not `/config/qbt-rules.log`.
 
+### Backups
+
+The state database (`state.db` in the state directory) holds the rules, refs, their revisions and the audit log. Back it up with `qbt-rules backup create`, never by copying the file while the server runs: the command takes a consistent SQLite online-backup copy and writes `qbt-rules-backup-<UTC time>.tar.gz` (mode `0600`) to `backup.path`, by default `/var/lib/qbt-rules/backups`, inside the state volume. For backups that survive losing that volume, point `backup.path` at a second mount (for example `./backups:/var/lib/qbt-rules/backups`), writable by `PUID:PGID`.
+
+```bash
+docker exec qbt-rules qbt-rules backup create      # into backup.path, then prunes to backup.keep
+docker exec qbt-rules qbt-rules backup list
+docker exec qbt-rules qbt-rules backup verify /var/lib/qbt-rules/backups/qbt-rules-backup-20261224T030000Z.tar.gz
+docker exec -it qbt-rules qbt-rules backup restore /var/lib/qbt-rules/backups/qbt-rules-backup-20261224T030000Z.tar.gz
+```
+
+Scheduled backups: set `backup.enabled: true` (`QBT_RULES_BACKUP_ENABLED=true`); the server's scheduler writes one on `backup.schedule` (default `0 3 * * *`, UTC in the image) and keeps the newest `backup.keep` (default 7). Pruning deletes only `qbt-rules-backup-*.tar.gz` files directly in `backup.path`: an archive you named yourself, and the `qbt-rules-pre-restore-*.tar.gz` a restore writes, are never deleted. The job queue and secrets are not in an archive.
+
+A restore checks the archive first (size caps, the two known members, the checksum, SQLite's `integrity_check` and the schema, on a scratch copy), shows what changes and asks; `--yes` skips the question for scripts. Before it changes anything it writes the current state as a pre-restore archive, then replaces the rows in one transaction as a new revision: the running server picks the rules up on its next job, no restart. `--scope rules` (the default) replaces the ruleset; `--scope all` also the settings and the audit log. An archive from a newer qbt-rules is refused; an older one is migrated. There is no HTTP route for backups yet: the admin-only routes arrive with sign-in roles.
+
 ### Rolling back
 
-Put the previous image tag back and `docker compose up -d`. Keep a copy of the state directory before an upgrade, so you can restore it alongside the older image. Rolling back past 0.11 means the old image with the old `/config` mount, which step 2 above left untouched.
+Put the previous image tag back and `docker compose up -d`. Take a `qbt-rules backup create` (or a copy of the stopped state directory) before an upgrade, so you can restore it alongside the older image: an archive made by a newer image is refused by an older one once the schema has moved. Rolling back past 0.11 means the old image with the old `/config` mount, which step 2 above left untouched.

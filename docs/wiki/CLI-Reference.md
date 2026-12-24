@@ -27,6 +27,68 @@ With qBittorrent and qbt-rules in separate containers, run it in the qbt-rules c
 Generated from the code: don't edit, run `uv run scripts/gen-wiki.py`.
 
 <!-- generated:start cli -->
+### `qbt-rules backup create`
+
+Write a backup archive of the state database (state.path), mode 0600.
+
+A .tar.gz of manifest.json and an SQLite online-backup copy of the database, taken
+consistently while the server runs. Rules, refs, revisions and the audit log are in it; the
+job queue and secrets are not. Into backup.path (the default), older scheduled-style
+archives past backup.keep are then deleted. An existing file is never overwritten.
+
+| Argument | Description |
+|---|---|
+| `[FILE]` | Where to write it: a new file, or a directory (default: backup.path). |
+
+| Option | Environment variable | Description |
+|---|---|---|
+| `--config`, `-c` | `QBT_RULES_CONFIG` | Config file (default /etc/qbt-rules/config.yaml; missing is fine). |
+
+### `qbt-rules backup list`
+
+List the archives in backup.path, oldest first: scheduled-style and pre-restore ones.
+
+| Option | Environment variable | Description |
+|---|---|---|
+| `--json` |  | Print JSON instead of a table, for scripts. |
+| `--config`, `-c` | `QBT_RULES_CONFIG` | Config file (default /etc/qbt-rules/config.yaml; missing is fine). |
+
+### `qbt-rules backup restore`
+
+Restore an archive into the state database, after checking it and showing a preview.
+
+Checked as `backup verify` checks it; a refused archive changes nothing and exits 2.
+Before anything changes, the current state is written to backup.path as
+qbt-rules-pre-restore-<time>.tar.gz, which pruning never deletes. The rows are then copied
+in one transaction, as a new revision, with an audit entry; a running server picks the
+rules up on its next job. Revisions are kept: the restore adds one.
+
+| Argument | Description |
+|---|---|
+| `FILE` | The backup archive. |
+
+| Option | Environment variable | Description |
+|---|---|---|
+| `--scope` |  | rules: the rules, refs and the rest of the ruleset. all: also settings and the audit log. |
+| `--yes`, `-y` |  | Restore without asking, after the preview. |
+| `--config`, `-c` | `QBT_RULES_CONFIG` | Config file (default /etc/qbt-rules/config.yaml; missing is fine). |
+
+### `qbt-rules backup verify`
+
+Check an archive as a restore would, changing nothing. Exits 2 if it is refused.
+
+The size caps, the two known members, the manifest and its sha256 (corruption, not
+tampering), PRAGMA integrity_check and the schema on a scratch copy, a schema no newer than
+this version's (an older one is migrated, on the copy), and the rules' structure.
+
+| Argument | Description |
+|---|---|
+| `FILE` | The backup archive. |
+
+| Option | Environment variable | Description |
+|---|---|---|
+| `--config`, `-c` | `QBT_RULES_CONFIG` | Config file (default /etc/qbt-rules/config.yaml; missing is fine). |
+
 ### `qbt-rules config`
 
 Print the effective configuration and where each value came from. Secrets: set or unset.
@@ -168,13 +230,16 @@ The server's job counts, average run time, queue and worker.
 
 Check the settings and the rules without running anything. Exits 1 on any error.
 
+Without FILE, the rules checked are the state database's (state.path), those the server
+runs; before the first start has imported rules.yml, rules.file.
+
 Each problem is printed as `FILE:LINE:COLUMN: SEVERITY: MESSAGE (PATH)`. The checks are
 the dashboard's rules editor's: YAML syntax, structure, `$ref` resolution, then operators,
 actions and their parameters. Warnings alone pass.
 
 | Argument | Description |
 |---|---|
-| `RULES_FILE` | The rules file to check (default: rules.file, rules.yml in the state directory). |
+| `RULES_FILE` | A rules file to check (default: the rules in the state database, or before the first start has imported it, rules.file). |
 
 | Option | Environment variable | Description |
 |---|---|---|

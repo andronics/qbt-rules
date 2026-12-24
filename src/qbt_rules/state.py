@@ -94,7 +94,20 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
             PRIMARY KEY (day, rule, context)
         )""",
     ),
+    # 3: the audit log (records 0009 and 0012): who did what, when; a restore writes one
+    (
+        """CREATE TABLE audit_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            created_at TEXT NOT NULL,
+            actor TEXT NOT NULL,
+            action TEXT NOT NULL,
+            target TEXT,
+            detail TEXT
+        )""",
+    ),
 )
+# A backup's schema is checked against these statements, as written, for its version: change
+# a past entry and every older archive is refused. Add a new entry instead.
 SCHEMA_VERSION = len(MIGRATIONS)
 
 # The top-level keys rules.yml may hold besides rules and refs, in the order they're exported
@@ -333,18 +346,22 @@ class StateDB:
             try:
                 row = conn.execute("SELECT MAX(revision) FROM ruleset_revisions").fetchone()
                 revision = int(row[0] or 0)
-                extras = dict(conn.execute("SELECT key, body FROM ruleset_extra").fetchall())
-                refs_rows = conn.execute(
-                    "SELECT kind, name, body FROM refs ORDER BY rowid"
-                ).fetchall()
-                rule_rows = conn.execute(
-                    "SELECT id, enabled, body FROM rules ORDER BY position"
-                ).fetchall()
+                raw = read_ruleset(conn)
             finally:
                 conn.execute("COMMIT")
         if revision == 0:
             return 0, {}
-        return revision, _assemble(extras, refs_rows, rule_rows)
+        return revision, raw
+
+    def load_rows(self) -> dict[str, Any]:
+        """The ruleset its rows hold, whatever the revisions say (a backup's copy is checked
+        this way: its rows are what a restore copies)"""
+        with self._connect() as conn:
+            conn.execute("BEGIN")
+            try:
+                return read_ruleset(conn)
+            finally:
+                conn.execute("COMMIT")
 
     def revision_created_at(self, revision: int) -> str | None:
         with self._connect() as conn:
@@ -397,16 +414,11 @@ class StateDB:
                 )
                 conn.executemany("INSERT INTO refs (kind, name, body) VALUES (?, ?, ?)", rows.refs)
                 conn.executemany("INSERT INTO ruleset_extra (key, body) VALUES (?, ?)", rows.extras)
-                cursor = conn.execute(
-                    "INSERT INTO ruleset_revisions "
-                    "(created_at, actor, source, snapshot, original_text) VALUES (?, ?, ?, ?, ?)",
-                    (datetime.now(UTC).isoformat(), actor, source, rows.snapshot, original_text),
-                )
+                revision = insert_revision(conn, actor, source, rows.snapshot, original_text)
                 conn.execute("COMMIT")
             except BaseException:
                 conn.execute("ROLLBACK")
                 raise
-        revision = int(cursor.lastrowid or 0)
         logger.info(
             f"Ruleset revision {revision}: {len(rows.rules)} rule(s), {len(rows.refs)} ref(s), "
             f"by {actor} ({source})"
@@ -524,6 +536,44 @@ class StateDB:
             out.append(row)
         return out
 
+    # -- backup and the audit log ---------------------------------------------------------------
+
+    def backup_to(self, target: Path) -> None:
+        """
+        Copy the database to a new file at ``target`` with SQLite's online backup API
+
+        One step (every page at once), so the copy is one read transaction: consistent while
+        the server writes, never a raw file copy (record 0012). The copy is left in rollback
+        journal mode, a single self-contained file.
+        """
+        with self._connect() as source:
+            dest = sqlite3.connect(target, isolation_level=None)
+            try:
+                source.backup(dest)
+                dest.execute("PRAGMA journal_mode = DELETE")
+            finally:
+                dest.close()
+
+    def audit_entries(self, limit: int = 50) -> list[dict[str, Any]]:
+        """The newest audit entries first"""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT id, created_at, actor, action, target, detail FROM audit_log "
+                "ORDER BY id DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [
+            {
+                "id": r[0],
+                "created_at": r[1],
+                "actor": r[2],
+                "action": r[3],
+                "target": r[4],
+                "detail": None if r[5] is None else json.loads(r[5]),
+            }
+            for r in rows
+        ]
+
     # -- revisions ------------------------------------------------------------------------------
 
     def revisions(self) -> list[dict[str, Any]]:
@@ -571,6 +621,51 @@ _RULE_COLUMNS = ("matched", "actions_executed", "actions_skipped", "errors")
 def _int(value: Any) -> int:
     """A counter from a job result, which an older or foreign result may lack or fill oddly"""
     return value if isinstance(value, int) and not isinstance(value, bool) else 0
+
+
+def read_ruleset(conn: sqlite3.Connection) -> dict[str, Any]:
+    """The ruleset the rows on ``conn`` hold; the caller holds the transaction"""
+    extras = dict(conn.execute("SELECT key, body FROM ruleset_extra").fetchall())
+    refs_rows = conn.execute("SELECT kind, name, body FROM refs ORDER BY rowid").fetchall()
+    rule_rows = conn.execute("SELECT id, enabled, body FROM rules ORDER BY position").fetchall()
+    return _assemble(extras, refs_rows, rule_rows)
+
+
+def snapshot_json(raw: dict[str, Any]) -> str:
+    """A revision's snapshot of ``raw``; refused (RulesImportError) as a write would be"""
+    return _rows(raw).snapshot
+
+
+def insert_revision(
+    conn: sqlite3.Connection, actor: str, source: str, snapshot: str, original_text: str | None
+) -> int:
+    """Add a revision on ``conn``, inside the caller's transaction; returns its number"""
+    cursor = conn.execute(
+        "INSERT INTO ruleset_revisions "
+        "(created_at, actor, source, snapshot, original_text) VALUES (?, ?, ?, ?, ?)",
+        (datetime.now(UTC).isoformat(), actor, source, snapshot, original_text),
+    )
+    return int(cursor.lastrowid or 0)
+
+
+def insert_audit(
+    conn: sqlite3.Connection,
+    actor: str,
+    action: str,
+    target: str | None,
+    detail: dict[str, Any] | None = None,
+) -> None:
+    """Add an audit entry on ``conn``, inside the caller's transaction. Never a secret."""
+    conn.execute(
+        "INSERT INTO audit_log (created_at, actor, action, target, detail) VALUES (?, ?, ?, ?, ?)",
+        (
+            datetime.now(UTC).isoformat(),
+            actor,
+            action,
+            target,
+            None if detail is None else json.dumps(detail, sort_keys=True),
+        ),
+    )
 
 
 # -- YAML in and out ------------------------------------------------------------------------------
