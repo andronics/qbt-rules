@@ -69,6 +69,31 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
             original_text TEXT
         )""",
     ),
+    # The daily rollup (record 0009, point 2): kept past the queue's cleanup_after, since the
+    # state database is not the queue. context '' is a job with none. Days are UTC dates.
+    (
+        """CREATE TABLE daily_rollup (
+            day TEXT NOT NULL,
+            context TEXT NOT NULL,
+            jobs INTEGER NOT NULL DEFAULT 0,
+            failures INTEGER NOT NULL DEFAULT 0,
+            run_seconds REAL NOT NULL DEFAULT 0,
+            torrents_processed INTEGER NOT NULL DEFAULT 0,
+            actions_executed INTEGER NOT NULL DEFAULT 0,
+            actions_skipped INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (day, context)
+        )""",
+        """CREATE TABLE daily_rule_rollup (
+            day TEXT NOT NULL,
+            rule TEXT NOT NULL,
+            context TEXT NOT NULL,
+            matched INTEGER NOT NULL DEFAULT 0,
+            actions_executed INTEGER NOT NULL DEFAULT 0,
+            actions_skipped INTEGER NOT NULL DEFAULT 0,
+            errors INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (day, rule, context)
+        )""",
+    ),
 )
 SCHEMA_VERSION = len(MIGRATIONS)
 
@@ -388,6 +413,117 @@ class StateDB:
         )
         return revision
 
+    # -- the daily rollup -----------------------------------------------------------------------
+
+    def record_job(
+        self,
+        *,
+        day: str,
+        context: str | None,
+        failed: bool,
+        seconds: float,
+        result: dict[str, Any] | None,
+    ) -> None:
+        """
+        Add one finished job to the day's rollup (``day`` is a UTC ``YYYY-MM-DD``)
+
+        Counts the job and its run time, and for a completed one its actions and, from the
+        result's ``by_rule``, the matches of each rule. The totals and the rules are written
+        in one transaction, so they never disagree.
+        """
+        key = context or ""
+        result = result or {}
+        by_rule = result.get("by_rule")
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                conn.execute(
+                    "INSERT INTO daily_rollup (day, context, jobs, failures, run_seconds, "
+                    "torrents_processed, actions_executed, actions_skipped) "
+                    "VALUES (?, ?, 1, ?, ?, ?, ?, ?) "
+                    "ON CONFLICT (day, context) DO UPDATE SET "
+                    "jobs = jobs + 1, failures = failures + excluded.failures, "
+                    "run_seconds = run_seconds + excluded.run_seconds, "
+                    "torrents_processed = torrents_processed + excluded.torrents_processed, "
+                    "actions_executed = actions_executed + excluded.actions_executed, "
+                    "actions_skipped = actions_skipped + excluded.actions_skipped",
+                    (
+                        day,
+                        key,
+                        int(failed),
+                        max(seconds, 0.0),
+                        _int(result.get("torrents_processed")),
+                        _int(result.get("actions_executed")),
+                        _int(result.get("actions_skipped")),
+                    ),
+                )
+                for rule, counts in by_rule.items() if isinstance(by_rule, dict) else ():
+                    if not isinstance(counts, dict):
+                        continue
+                    values = [_int(counts.get(name)) for name in _RULE_COLUMNS]
+                    if not any(values):
+                        continue
+                    conn.execute(
+                        "INSERT INTO daily_rule_rollup (day, rule, context, matched, "
+                        "actions_executed, actions_skipped, errors) VALUES (?, ?, ?, ?, ?, ?, ?) "
+                        "ON CONFLICT (day, rule, context) DO UPDATE SET "
+                        "matched = matched + excluded.matched, "
+                        "actions_executed = actions_executed + excluded.actions_executed, "
+                        "actions_skipped = actions_skipped + excluded.actions_skipped, "
+                        "errors = errors + excluded.errors",
+                        (day, str(rule), key, *values),
+                    )
+                conn.execute("COMMIT")
+            except BaseException:
+                conn.execute("ROLLBACK")
+                raise
+
+    def daily_stats(
+        self, start: str, end: str, by: str = "day", context: str | None = None
+    ) -> list[dict[str, Any]]:
+        """
+        The rollup from ``start`` to ``end`` (UTC dates, both included), grouped ``by``
+
+        ``day`` and ``context`` give the job counters, ``rule`` the matches of each rule;
+        ``context`` narrows any of them to that context ("" is the jobs with none).
+        """
+        if by not in ROLLUP_BY:
+            raise ValueError(f"by must be one of {', '.join(ROLLUP_BY)}")
+        # context narrows by a bound parameter, so every query is a fixed string
+        args = (start, end, context, context)
+        with self._connect() as conn:
+            if by == "rule":
+                rows = conn.execute(
+                    "SELECT rule, SUM(matched), SUM(actions_executed), SUM(actions_skipped), "
+                    "SUM(errors) FROM daily_rule_rollup WHERE day BETWEEN ? AND ? "
+                    "AND (? IS NULL OR context = ?) GROUP BY rule "
+                    "ORDER BY rule",
+                    args,
+                ).fetchall()
+                return [
+                    {"rule": r[0], **dict(zip(_RULE_COLUMNS, (int(v) for v in r[1:]), strict=True))}
+                    for r in rows
+                ]
+            queries = {
+                "day": "SELECT day, SUM(jobs), SUM(failures), SUM(run_seconds), "
+                "SUM(torrents_processed), SUM(actions_executed), SUM(actions_skipped) "
+                "FROM daily_rollup WHERE day BETWEEN ? AND ? "
+                "AND (? IS NULL OR context = ?) GROUP BY day ORDER BY day",
+                "context": "SELECT context, SUM(jobs), SUM(failures), SUM(run_seconds), "
+                "SUM(torrents_processed), SUM(actions_executed), SUM(actions_skipped) "
+                "FROM daily_rollup WHERE day BETWEEN ? AND ? "
+                "AND (? IS NULL OR context = ?) GROUP BY context ORDER BY context",
+            }
+            rows = conn.execute(queries[by], args).fetchall()
+        out = []
+        for r in rows:
+            key: Any = r[0] if by == "day" else (r[0] or None)
+            row: dict[str, Any] = {by: key}
+            for name, value in zip(_ROLLUP_COLUMNS, r[1:], strict=True):
+                row[name] = round(float(value), 3) if name == "run_seconds" else int(value)
+            out.append(row)
+        return out
+
     # -- revisions ------------------------------------------------------------------------------
 
     def revisions(self) -> list[dict[str, Any]]:
@@ -416,6 +552,25 @@ class StateDB:
                 "SELECT original_text FROM ruleset_revisions WHERE revision = ?", (revision,)
             ).fetchone()
         return None if row is None else row[0]
+
+
+# -- the daily rollup -----------------------------------------------------------------------------
+
+ROLLUP_BY = ("day", "context", "rule")
+_ROLLUP_COLUMNS = (
+    "jobs",
+    "failures",
+    "run_seconds",
+    "torrents_processed",
+    "actions_executed",
+    "actions_skipped",
+)
+_RULE_COLUMNS = ("matched", "actions_executed", "actions_skipped", "errors")
+
+
+def _int(value: Any) -> int:
+    """A counter from a job result, which an older or foreign result may lack or fill oddly"""
+    return value if isinstance(value, int) and not isinstance(value, bool) else 0
 
 
 # -- YAML in and out ------------------------------------------------------------------------------

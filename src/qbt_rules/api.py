@@ -257,6 +257,7 @@ def build_services(config: Config) -> Services:
         },
         integrations_config=_integrations(config),
         cleanup_after=config.cleanup_after,
+        state=rules.state,
     )
     scheduler = Scheduler(queue=queue, entries=rules.schedule)
     close: Callable[[], None] | None = getattr(queue, "close", None)
@@ -578,6 +579,10 @@ def create_app(config: Config, services: Services | None = None) -> FastAPI:
     from qbt_rules.api_rules import router as rules_router
 
     app.include_router(rules_router)
+    # After the rules router: its fixed paths (/api/rules/source, ...) must win over {rule_id}
+    from qbt_rules.api_studio import router as studio_router
+
+    app.include_router(studio_router)
 
     from qbt_rules import web
 
@@ -676,7 +681,7 @@ def _jobs_router() -> APIRouter:
         summary="List jobs, newest first",
         tags=["jobs"],
         response_model=m.JobList,
-        dependencies=KeyOnly,
+        dependencies=KeyOrSession,
         responses={**error_responses(400), **AUTH_ERRORS},
     )
     def list_jobs(
@@ -786,7 +791,7 @@ def _jobs_router() -> APIRouter:
         summary="Job counts and timings",
         tags=["jobs"],
         response_model=m.Stats,
-        dependencies=KeyOnly,
+        dependencies=KeyOrSession,
         responses=AUTH_ERRORS,
     )
     def stats(request: Request) -> CompatJSONResponse:

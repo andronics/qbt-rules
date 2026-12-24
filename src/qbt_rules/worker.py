@@ -17,6 +17,7 @@ from qbt_rules.engine import RulesEngine
 from qbt_rules.errors import QBittorrentError
 from qbt_rules.qbittorrent import QBittorrentAPI
 from qbt_rules.queue_manager import JobStatus, QueueManager
+from qbt_rules.state import StateDB
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +63,7 @@ class Worker:
         integrations_config: dict[str, dict[str, str]] | None = None,
         cleanup_after: int | None = None,
         cleanup_interval: float = 3600.0,
+        state: StateDB | None = None,
     ):
         """
         Initialize worker
@@ -83,6 +85,8 @@ class Worker:
                 (queue.cleanup_after). None or 0 disables cleanup
             cleanup_interval: Minimum seconds between cleanup runs. The
                 first run happens as soon as the worker loop starts
+            state: The state database; each finished job is added to its daily
+                rollup (record 0009), which outlives cleanup_after. None: no rollup
         """
         self.queue = queue
         self.api = api
@@ -92,6 +96,7 @@ class Worker:
         self.integrations_config = integrations_config
         self.cleanup_after = cleanup_after
         self.cleanup_interval = cleanup_interval
+        self.state = state
         self._next_cleanup = float("-inf")  # monotonic time; run on first loop
 
         self.running = False
@@ -257,6 +262,7 @@ class Worker:
 
             execution_time = (completed_at - started_at).total_seconds()
             metrics.record_job_duration(execution_time)
+            self._record_rollup(context, completed_at, execution_time, False, result)
             logger.info(
                 f"Job {job_id} completed successfully in {execution_time:.2f}s "
                 f"(torrents: {result.get('torrents_processed', 0)}, "
@@ -275,9 +281,33 @@ class Worker:
                 completed_at=completed_at,
                 error=error_msg,
             )
-            metrics.record_job_duration((completed_at - started_at).total_seconds())
+            failed_seconds = (completed_at - started_at).total_seconds()
+            metrics.record_job_duration(failed_seconds)
+            self._record_rollup(context, completed_at, failed_seconds, True, None)
 
             logger.exception(f"Job {job_id} failed: {error_msg}")
+
+    def _record_rollup(
+        self,
+        context: str | None,
+        completed_at: datetime,
+        seconds: float,
+        failed: bool,
+        result: dict[str, Any] | None,
+    ) -> None:
+        """Add the job to the daily rollup; a failure here is logged, never the job's"""
+        if self.state is None:
+            return
+        try:
+            self.state.record_job(
+                day=completed_at.astimezone(UTC).date().isoformat(),
+                context=context,
+                failed=failed,
+                seconds=seconds,
+                result=result,
+            )
+        except Exception as e:
+            logger.error(f"Could not add the job to the daily rollup: {e}")
 
     def _execute_job(
         self, context: str | None, hash_filter: str | None, job_dry_run: bool = False

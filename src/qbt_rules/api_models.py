@@ -204,3 +204,75 @@ class RulesContent(BaseModel):
 
     content: str = Field(description="The whole rules.yml")
     etag: str | None = Field(None, description="PUT only: the ETag, if not sent as If-Match")
+
+
+class DailyStats(BaseModel):
+    from_: str = Field(alias="from", description="First day, a UTC date")
+    to: str = Field(description="Last day, a UTC date")
+    by: Literal["day", "context", "rule"]
+    context: str | None = Field(description="The context the rows are narrowed to, if any")
+    rows: list[dict[str, Any]] = Field(
+        description="by=day or context: jobs, failures, run_seconds, torrents_processed, "
+        "actions_executed, actions_skipped; by=rule: rule, matched, actions_executed, "
+        "actions_skipped, errors"
+    )
+
+
+class ContextEntry(BaseModel):
+    name: str
+    source: list[Literal["rule", "schedule"]] = Field(
+        description="What refers to it: a rule's context, a schedule entry's, or both"
+    )
+
+
+class Contexts(BaseModel):
+    contexts: list[ContextEntry]
+
+
+class RuleView(BaseModel):
+    id: str
+    position: int
+    enabled: bool
+    raw: dict[str, Any] = Field(description="As stored, $refs and ${vars} unexpanded")
+    resolved: dict[str, Any] | None = Field(
+        description="With refs and vars expanded; null on error"
+    )
+    resolve_error: str | None
+
+
+class RuleList(BaseModel):
+    revision: int = Field(description="The ruleset revision (also the ETag header)")
+    rules: list[RuleView]
+
+
+class RuleOne(BaseModel):
+    revision: int
+    rule: RuleView
+
+
+class RefView(BaseModel):
+    kind: str
+    name: str
+    raw: Any
+    resolved: Any | None = Field(description="Refs and vars expanded; null on error")
+    resolve_error: str | None
+
+
+class RefList(BaseModel):
+    revision: int
+    refs: list[RefView]
+
+
+class RefOne(BaseModel):
+    revision: int
+    ref: RefView
+
+
+class RefAnalysis(BaseModel):
+    revision: int
+    where_used: dict[str, dict[str, list[str]]]
+    undefined: list[dict[str, Any]]
+    unused: list[str]
+    inline_copies: list[dict[str, Any]]
+    repeated_blocks: list[dict[str, Any]]
+    order_check: list[dict[str, Any]]

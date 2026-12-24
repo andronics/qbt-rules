@@ -15,19 +15,26 @@ Generated from the code: don't edit the table, run `uv run scripts/gen-wiki.py`.
 <!-- generated:start http-api -->
 | Method | Path | Summary |
 |---|---|---|
+| `GET` | `/api/analysis/refs` | Where refs are used, unused, copied inline or repeated, and the order check |
 | `GET` | `/api/config/source` | config.yaml as text, read-only, with credentials masked |
+| `GET` | `/api/contexts` | The contexts rules and the schedule refer to |
 | `POST` | `/api/execute` | Queue a job |
 | `GET` | `/api/health` | Queue and worker health |
 | `GET` | `/api/jobs` | List jobs, newest first |
 | `DELETE` | `/api/jobs/{job_id}` | Cancel a pending job |
 | `GET` | `/api/jobs/{job_id}` | One job |
+| `GET` | `/api/refs` | Every reusable ref, raw and resolved |
+| `GET` | `/api/refs/{kind}/{name}` | One reusable ref, raw and resolved |
+| `GET` | `/api/rules` | The ruleset as JSON, raw and resolved |
 | `GET` | `/api/rules/catalog` | The fields, operators and actions rules can use |
 | `GET` | `/api/rules/history` | Previous versions of rules.yml, newest first |
 | `GET` | `/api/rules/history/{version_id}` | One previous version's content |
 | `GET` | `/api/rules/source` | rules.yml as text, with its ETag |
 | `PUT` | `/api/rules/source` | Save rules.yml |
 | `POST` | `/api/rules/validate` | Validate a candidate rules.yml without saving it |
+| `GET` | `/api/rules/{rule_id}` | One rule, raw and resolved |
 | `GET` | `/api/stats` | Job counts and timings |
+| `GET` | `/api/stats/daily` | The daily rollup of finished jobs |
 | `GET` | `/api/version` | The running version |
 | `GET` | `/healthz` | Liveness: the process is up |
 | `GET` | `/metrics` | Prometheus metrics (text exposition) |
@@ -39,8 +46,8 @@ What each route needs (see [Authentication](#authentication)):
 | Auth | Routes |
 |------|--------|
 | none | `GET /healthz`, `GET /readyz`, `GET /api/health`, `GET /api/version` |
-| key only | `GET /api/jobs`, `DELETE /api/jobs/{job_id}`, `GET /api/stats`, `GET /metrics` |
-| key or session | every other `/api/*` route, and the dashboard pages |
+| key only | `DELETE /api/jobs/{job_id}`, `GET /metrics` |
+| key or session | every other `/api/*` route (including `GET /api/jobs` and `GET /api/stats`, which a browser session may read), and the dashboard pages |
 
 ### Probes
 
@@ -176,6 +183,41 @@ Aggregate counters and performance data.
   "timestamp": "2026-01-15T10:30:00.000000+00:00"
 }
 ```
+
+### GET /api/stats/daily
+
+The daily rollup: every finished job is added to it when it completes, in the state database, so it outlives `queue.cleanup_after`. Days are UTC dates. 503 without the state database.
+
+| Query Parameter | Default | Description |
+|---|---|---|
+| `from`, `to` | the last 30 days, ending today | `YYYY-MM-DD`, both included; at most 366 days (400 otherwise) |
+| `by` | `day` | `day` or `context`: `jobs`, `failures`, `run_seconds`, `torrents_processed`, `actions_executed`, `actions_skipped`; `rule`: `rule`, `matched`, `actions_executed`, `actions_skipped`, `errors` (a rule that matched nothing and did nothing is not stored) |
+| `context` | none | Only jobs with this context |
+
+```json
+{ "from": "2026-12-01", "to": "2026-12-03", "by": "day", "context": null,
+  "rows": [ { "day": "2026-12-01", "jobs": 12, "failures": 1, "run_seconds": 14.2, "torrents_processed": 90, "actions_executed": 7, "actions_skipped": 0 } ] }
+```
+
+### GET /api/contexts
+
+The contexts rules and the schedule refer to, each with its `source`: a list of `rule` and/or `schedule`.
+
+```json
+{ "contexts": [ { "name": "nightly", "source": ["schedule"] }, { "name": "weekly", "source": ["rule", "schedule"] } ] }
+```
+
+### GET /api/rules and GET /api/rules/{rule_id}
+
+The ruleset from the state database, in execution order, with its `revision` (also the `ETag` header, the value a write will send as `If-Match`). Each rule has `id`, `position`, `enabled`, `raw` (as stored, `$ref`s and `${vars}` unexpanded) and `resolved` (expanded; `null` with `resolve_error` when it does not resolve). `GET /api/rules/{rule_id}` returns `{revision, rule}` or 404. The fixed paths under `/api/rules/` (`source`, `catalog`, `history`, `validate`) are served first, so a rule with one of those ids cannot be fetched by id; an id holding `/` cannot either.
+
+### GET /api/refs and GET /api/refs/{kind}/{name}
+
+The reusable blocks, as `{revision, refs: [{kind, name, raw, resolved, resolve_error}]}`; `kind` is the group in `refs:` (`conditions`, `actions`, `vars`, `meta`). `resolved` expands the block's own `$ref`s and `${vars.*}`; it is `null` with `resolve_error` when that fails, which includes a block that uses `${rule.*}` (only a rule can supply it). The second form returns `{revision, ref}` or 404.
+
+### GET /api/analysis/refs
+
+Computed on the server from the current ruleset: `where_used` (for each condition, action and var, the `rules` and `refs` using it), `undefined` (used, never defined), `unused` (no rule reaches it, directly or through another ref a rule reaches), `inline_copies` (a rule spells out a block a ref already holds), `repeated_blocks` (the same block written in several places and not yet a ref, outermost first) and `order_check` (a rule an earlier enabled `stop_on_match` rule always takes the torrent from, because it runs wherever this one does and has the same conditions or none). Plus `revision`.
 
 ### GET /api/version
 
