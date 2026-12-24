@@ -38,8 +38,11 @@ The rules are kept in an SQLite file, `state.db` in the state directory (`state.
 
 - **rules.yml is imported once.** On a start with an empty (or missing) state database and a `rules.yml` present, the file is validated and imported as revision 1, with its text (comments included) kept in that revision. The file is left as it is and never read again: editing it afterwards changes nothing. A marker, `rules.yml.imported`, is written beside it.
 - **An empty database with that marker present** (a container recreated without its state volume, say) imports `rules.yml` again but logs a warning: edits made since the first import are only in the lost database. Databases are never merged.
+- **Vars and the schedule are in it too.** `refs.vars` are rows of their own (the `vars` table), and the schedule is the ruleset's top-level `schedule:` list (the `schedule` table), edited in the rules editor or by `qbt-rules rules import` like the rules. A schedule edit reaches the running scheduler on its next tick (every 30 seconds) without a restart; an entry left as it was keeps its next fire time.
+- **config.yaml's `schedule:` is imported once**, on the same start as `rules.yml` (or, on an install that already has a state database, on the first start of this version), into the ruleset as one revision, and an audit entry records it. `config.yaml` is never written; its `schedule:` is not read again, and a start that finds it different from the database's logs a warning saying so. A `rules.yml` with a `schedule:` of its own keeps its own, and `config.yaml`'s is not imported. A schedule you later clear stays cleared. With no `rules.yml` and an empty database nothing is imported and `config.yaml`'s schedule is served as it is, so a `rules.yml` added later is still imported (with the schedule merged in). An empty database with the `config.yaml.imported` marker beside `config.yaml` imports it again with a warning, as for `rules.yml`.
+- **`QBT_RULES_SCHEDULE_*` still win.** While the variables (or `QBT_RULES_SCHEDULE_FILE`) are set they replace the schedule for that run, as they replaced `config.yaml`'s list, and nothing is imported from them; the database's schedule is kept for when they are removed. `qbt-rules config` prints the schedule the server runs, with where it came from.
 - **Exit 2, nothing changed:** a `rules.yml` that fails validation (as `qbt-rules validate` checks it), or a `state.db` with a newer schema than this version knows, stops `qbt-rules serve` with one line. See [Troubleshooting](Troubleshooting#the-server-exits-2-at-start-about-rulesyml-or-statedb).
-- **YAML in and out:** `qbt-rules rules export [FILE]` writes the current rules as YAML (comments are not kept); `qbt-rules rules import FILE` replaces them all with a file's, as one revision, validated first. See [CLI Reference](CLI-Reference).
+- **YAML in and out:** `qbt-rules rules export [FILE]` writes the current rules, vars and schedule as YAML (comments are not kept); `qbt-rules rules import FILE` replaces them all with a file's, as one revision, validated first. A file without `schedule:` leaves no schedule, so export before you import an older `rules.yml`. See [CLI Reference](CLI-Reference).
 - **Rolling back to an older image:** export first (`qbt-rules rules export > rules.yml`). The migration is one way per install: an older image reads `rules.yml`, not `state.db`.
 - Values that JSON can't hold are refused on import, with the reason: an unquoted date or time (`2024-01-01`), a `.nan`, a mapping key that isn't a string (`1:`, or YAML 1.1's `on:`/`yes:`). Quote them.
 
@@ -51,7 +54,7 @@ The rules are kept in an SQLite file, `state.db` in the state directory (`state.
 
 **`${VAR}` in the file.** `${VAR}` and `${VAR:-default}` inside `config.yaml` are replaced with that environment variable, or the default when it is unset, or nothing. A variable set to the empty string gives the empty string, not the default. `$` is never an escape: `$${VAR}` is a `$` followed by the variable's value. A `QBT_RULES_*` variable for the setting still wins over the expanded value.
 
-**The schedule.** `schedule:` is a list of `{cron, context}` entries, so it has no single variable. Set it in the file, in a YAML file named by `QBT_RULES_SCHEDULE_FILE` (a list, for a ConfigMap mount), or with indexed variables, `QBT_RULES_SCHEDULE_<N>_CRON` and `QBT_RULES_SCHEDULE_<N>_CONTEXT` (each with a `_FILE` form), from `N=0` up. Entry `N` exists when either of its variables is set, and the first `N` with neither ends the list; one without the other is an error naming both. A variable past the end (`_2_CRON` with no `_1_*`) is ignored, with a warning. If any are set they replace the file's list entirely. See [Scheduling](Scheduling).
+**The schedule.** `schedule:` is a list of `{cron, context}` entries, so it has no single variable. Once the state database holds it ([above](#the-state-database)), edit it there; until then, and for the variables, this is how it is read. Set it in the file, in a YAML file named by `QBT_RULES_SCHEDULE_FILE` (a list, for a ConfigMap mount), or with indexed variables, `QBT_RULES_SCHEDULE_<N>_CRON` and `QBT_RULES_SCHEDULE_<N>_CONTEXT` (each with a `_FILE` form), from `N=0` up. Entry `N` exists when either of its variables is set, and the first `N` with neither ends the list; one without the other is an error naming both. A variable past the end (`_2_CRON` with no `_1_*`) is ignored, with a warning. If any are set they replace the file's list entirely. See [Scheduling](Scheduling).
 
 **Unknown keys and variables warn.** A key in `config.yaml` that isn't a setting (`listne:`, a misspelt field in a schedule entry), and a `QBT_RULES_*` variable no setting reads, are ignored as before, and the server logs a warning at startup naming each, with the closest setting's name when there is one. `qbt-rules config` and `qbt-rules validate` print the same warnings.
 
@@ -284,7 +287,13 @@ rules:
     actions:
       - type: action_name
         params: {}
+
+schedule:        # optional — jobs the built-in scheduler queues, see Scheduling
+  - cron: "*/30 * * * *"
+    context: cron
 ```
+
+`schedule:` entries take exactly `cron` (a cron expression croniter accepts) and `context` (a non-empty string), as `config.yaml`'s did; anything else is an error.
 
 **Rule Field Reference:**
 

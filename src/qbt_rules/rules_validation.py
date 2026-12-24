@@ -32,6 +32,7 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 import yaml
+from croniter import croniter
 
 from qbt_rules import schema
 from qbt_rules.errors import ResolverError
@@ -222,6 +223,61 @@ def _span(node: yaml.Node) -> dict[str, int | None]:
 # ---------------------------------------------------------------------------
 
 
+_SCHEDULE_FIELDS = ("cron", "context")
+
+
+def check_schedule(schedule: Any) -> list[Issue]:
+    """
+    The top-level ``schedule`` (record 0009: it moved from config.yaml into the ruleset): a
+    list of ``{cron, context}``, checked as config.SETTINGS checks config.yaml's. An empty
+    ``schedule:`` is no entries.
+    """
+    if schedule is None:
+        return []
+    if not isinstance(schedule, list):
+        return [Issue(ERROR, "'schedule' must be a list of {cron, context}", ("schedule",))]
+    issues = []
+    for i, entry in enumerate(schedule):
+        path: Path = ("schedule", i)
+        if not isinstance(entry, dict):
+            issues.append(Issue(ERROR, f"Schedule entry #{i + 1} must be a mapping", path))
+            continue
+        for key in entry:
+            if key not in _SCHEDULE_FIELDS:
+                issues.append(
+                    Issue(
+                        ERROR,
+                        f"Schedule entry #{i + 1} has the unknown field '{key}' (cron, context)",
+                        (*path, key),
+                        on_key=True,
+                    )
+                )
+        for key in _SCHEDULE_FIELDS:
+            if key not in entry:
+                issues.append(
+                    Issue(ERROR, f"Schedule entry #{i + 1} missing required field: '{key}'", path)
+                )
+            elif not isinstance(entry[key], str) or not entry[key].strip():
+                issues.append(
+                    Issue(
+                        ERROR,
+                        f"Schedule entry #{i + 1}: '{key}' must be a non-empty string",
+                        (*path, key),
+                    )
+                )
+        cron = entry.get("cron")
+        if isinstance(cron, str) and cron.strip() and not croniter.is_valid(cron):
+            issues.append(
+                Issue(
+                    ERROR,
+                    f"Schedule entry #{i + 1}: {cron!r} is not a cron expression "
+                    "(such as '*/30 * * * *')",
+                    (*path, "cron"),
+                )
+            )
+    return issues
+
+
 def check_rules_structure(raw: Any) -> list[Issue]:
     """
     The checks Config._load_rules() applies to a parsed rules.yml, as a list
@@ -243,6 +299,8 @@ def check_rules_structure(raw: Any) -> list[Issue]:
         for group in ("vars", "conditions", "actions"):
             if refs.get(group) is not None and not isinstance(refs[group], dict):
                 issues.append(Issue(ERROR, f"'refs.{group}' must be a mapping", ("refs", group)))
+
+    issues.extend(check_schedule(raw.get("schedule")))
 
     rules = raw.get("rules", [])
     if not isinstance(rules, list):

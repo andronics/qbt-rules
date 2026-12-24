@@ -125,8 +125,11 @@ def test_rows_are_the_records_tables(db: StateDB) -> None:
     with closing(sqlite3.connect(db.path)) as conn:
         rules = conn.execute("SELECT id, position, enabled FROM rules ORDER BY position").fetchall()
         refs = conn.execute("SELECT kind, name FROM refs ORDER BY kind, name").fetchall()
+        variables = conn.execute("SELECT name FROM vars").fetchall()
     assert rules == [("tag-seeded", 0, None), ("stop-stalled", 1, 0)]
-    assert refs == [("actions", "tag-done"), ("conditions", "seeded"), ("vars", "min_ratio")]
+    # The vars have their own table since schema 4
+    assert refs == [("actions", "tag-done"), ("conditions", "seeded")]
+    assert variables == [("min_ratio",)]
 
 
 def test_each_replace_is_a_revision_with_a_snapshot(db: StateDB) -> None:

@@ -41,6 +41,7 @@ from qbt_rules import __description__, __version__, metrics, sessions
 from qbt_rules import api_models as m
 from qbt_rules.config import Config
 from qbt_rules.config_loader import Config as RulesConfig
+from qbt_rules.config_loader import file_schedule
 from qbt_rules.queue_manager import JobStatus, QueueManager
 from qbt_rules.utils import parse_bool
 
@@ -232,8 +233,15 @@ def build_services(config: Config) -> Services:
     from qbt_rules.state import open_state
     from qbt_rules.worker import Worker
 
-    # The rules live in the state database (record 0009); rules.yml is imported once, here
-    rules = RulesConfig(config, state=open_state(config.state_path, config.rules_file))
+    # The rules live in the state database (record 0009); rules.yml, and config.yaml's
+    # schedule, are imported once, here
+    state = open_state(
+        config.state_path,
+        config.rules_file,
+        schedule=file_schedule(config),
+        config_file=config.config_file,
+    )
+    rules = RulesConfig(config, state=state)
     queue = create_queue(
         backend=config.queue_backend,
         db_path=str(config.sqlite_path),
@@ -264,19 +272,27 @@ def build_services(config: Config) -> Services:
         from qbt_rules.backup import scheduled_backup
         from qbt_rules.scheduler import Task
 
-        state = rules.state
+        backup_db = rules.state
         tasks.append(
             Task(
                 "backup",
                 config.backup_schedule,
-                lambda: scheduled_backup(state, config.backup_path, config.backup_keep),
+                lambda: scheduled_backup(backup_db, config.backup_path, config.backup_keep),
             )
         )
         logger.info(
             f"Scheduled backups: {config.backup_schedule} into {config.backup_path}, keeping "
             f"{config.backup_keep}"
         )
-    scheduler = Scheduler(queue=queue, entries=rules.schedule, tasks=tasks)
+    # The database's schedule is read again every tick (an edit needs no restart); the
+    # QBT_RULES_SCHEDULE_* variables' list is fixed for the run
+    follow = rules.state is not None and rules.schedule_override is None
+    scheduler = Scheduler(
+        queue=queue,
+        entries=rules.schedule,
+        tasks=tasks,
+        source=(lambda: rules.schedule) if follow else None,
+    )
     close: Callable[[], None] | None = getattr(queue, "close", None)
     return Services(queue=queue, worker=worker, rules=rules, scheduler=scheduler, close=close)
 
@@ -520,7 +536,11 @@ def create_app(config: Config, services: Services | None = None) -> FastAPI:
         app.state.services = found
         recorder.declare_backend(found.queue.__class__.__name__)
         threads.add("worker", found.worker.run)
-        if found.scheduler is not None and found.scheduler.has_entries:
+        # A live scheduler (the database's schedule) runs with no entries yet: one may be added
+        # getattr: a stand-in scheduler (tests) need not say
+        if found.scheduler is not None and (
+            found.scheduler.has_entries or getattr(found.scheduler, "live", False)
+        ):
             threads.add("scheduler", found.scheduler.run)
 
     @asynccontextmanager

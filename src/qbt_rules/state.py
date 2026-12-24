@@ -6,14 +6,17 @@ the job queue's. Its schema is versioned (SQLite's ``user_version``) and migrate
 it is opened; a database with a newer schema than this code knows is refused and left as it is,
 so an older image never writes to a newer install.
 
-The ruleset is stored as rows (``rules``, ``refs``, ``ruleset_extra``) and assembled back into
-the same dict rules.yml gives, so ``rules_validation.check_rules_structure`` and
+The ruleset is stored as rows (``rules``, ``refs``, ``vars``, ``schedule``, ``ruleset_extra``)
+and assembled back into the same dict rules.yml gives (``refs.vars``, and the top-level
+``schedule`` that config.yaml held before), so ``rules_validation.check_rules_structure`` and
 ``RuleResolver`` work on it unchanged. Every write replaces the whole ruleset in one transaction
 and adds a revision (a full snapshot, who, when, from where); the revision number is the ETag,
 and the config loader's hot reload compares it per job.
 
 rules.yml becomes import and export only. ``open_state`` imports it once, on a start with an
 empty database and the file present, and never reads it again; the file is left untouched.
+config.yaml's ``schedule`` is imported the same way, once per database (an audit entry says it
+was), into the ruleset the database holds.
 """
 
 from __future__ import annotations
@@ -22,7 +25,7 @@ import contextlib
 import json
 import logging
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -105,10 +108,30 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
             detail TEXT
         )""",
     ),
+    # 4: vars and the schedule (record 0009, point 2), each in its own table. The vars move out
+    # of refs, where kind 'vars' held them; the schedule comes from config.yaml (open_state)
+    (
+        """CREATE TABLE vars (
+            name TEXT PRIMARY KEY,
+            body TEXT NOT NULL
+        )""",
+        """CREATE TABLE schedule (
+            position INTEGER PRIMARY KEY,
+            cron TEXT NOT NULL,
+            context TEXT NOT NULL
+        )""",
+        "INSERT INTO vars (name, body) SELECT name, body FROM refs WHERE kind = 'vars' "
+        "ORDER BY rowid",
+        "DELETE FROM refs WHERE kind = 'vars'",
+    ),
 )
 # A backup's schema is checked against these statements, as written, for its version: change
 # a past entry and every older archive is refused. Add a new entry instead.
 SCHEMA_VERSION = len(MIGRATIONS)
+# The schema step that added the vars and schedule tables
+VARS_SCHEDULE_VERSION = 4
+# The audit action that records config.yaml's schedule was imported, so it is imported once
+SCHEDULE_IMPORT_ACTION = "import.schedule"
 
 # The top-level keys rules.yml may hold besides rules and refs, in the order they're exported
 _EXTRA_ORDER = ("version", "instances")
@@ -168,6 +191,8 @@ def _json(value: Any, where: str) -> str:
 class _Rows:
     rules: list[tuple[str, int, int | None, str]]
     refs: list[tuple[str, str, str]]
+    vars: list[tuple[str, str]]
+    schedule: list[tuple[int, str, str]]
     extras: list[tuple[str, str]]
     snapshot: str
 
@@ -180,13 +205,23 @@ def _rows(raw: dict[str, Any]) -> _Rows:
     snapshot = _json(raw, "the ruleset")
     refs = raw.get("refs") or {}
     ref_rows = []
+    var_rows = []
     for kind, group in refs.items():
         if group is None:
             continue  # an empty group: none defined, as the loader reads it
         if not isinstance(group, dict):
             raise RulesImportError(f"'refs.{kind}' must be a mapping to be stored")
         for name, body in group.items():
-            ref_rows.append((str(kind), str(name), _json(body, f"refs.{kind}.{name}")))
+            stored = _json(body, f"refs.{kind}.{name}")
+            if kind == "vars":
+                var_rows.append((str(name), stored))
+            else:
+                ref_rows.append((str(kind), str(name), stored))
+    # check_rules_structure has checked each entry: a {cron, context} of non-empty strings
+    schedule_rows = [
+        (position, entry["cron"], entry["context"])
+        for position, entry in enumerate(raw.get("schedule") or [])
+    ]
     rule_rows = []
     for position, rule in enumerate(raw.get("rules") or []):
         enabled = rule.get("enabled")
@@ -197,24 +232,28 @@ def _rows(raw: dict[str, Any]) -> _Rows:
         body = {k: v for k, v in rule.items() if k not in skip}
         rule_rows.append((rule["id"], position, column, _json(body, f"rule '{rule['id']}'")))
     extras = [
-        (str(key), _json(value, str(key)))
-        for key, value in raw.items()
-        if key not in ("rules", "refs")
+        (str(key), _json(value, str(key))) for key, value in raw.items() if key not in _OWN_TABLES
     ]
-    return _Rows(rule_rows, ref_rows, extras, snapshot)
+    return _Rows(rule_rows, ref_rows, var_rows, schedule_rows, extras, snapshot)
 
 
 def _assemble(
     extras: dict[str, str],
     refs_rows: list[tuple[str, str, str]],
     rule_rows: list[tuple[str, int | None, str]],
+    var_rows: list[tuple[str, str]] | None = None,
+    schedule_rows: list[tuple[int, str, str]] | None = None,
 ) -> dict[str, Any]:
     """Rows back into the dict rules.yml gives"""
     raw: dict[str, Any] = {}
     for key in (*_EXTRA_ORDER, *sorted(set(extras) - set(_EXTRA_ORDER))):
-        if key in extras and key != "refs":
+        # A `schedule` row there is from before schema 4, when the key was unknown and ignored:
+        # it stays ignored, the schedule table is the schedule
+        if key in extras and key not in _OWN_TABLES:
             raw[key] = json.loads(extras[key])
     refs: dict[str, dict[str, Any]] = {}
+    for name, body in var_rows or ():
+        refs.setdefault("vars", {})[name] = json.loads(body)
     for kind, name, body in refs_rows:
         refs.setdefault(kind, {})[name] = json.loads(body)
     if refs:
@@ -227,6 +266,8 @@ def _assemble(
         rule.update(json.loads(body))
         rules.append(rule)
     raw["rules"] = rules
+    if schedule_rows:
+        raw["schedule"] = [{"cron": cron, "context": context} for _, cron, context in schedule_rows]
     return raw
 
 
@@ -238,6 +279,8 @@ def normalise(raw: dict[str, Any]) -> dict[str, Any]:
         dict(rows.extras),
         rows.refs,
         [(rule_id, enabled, body) for rule_id, _, enabled, body in rows.rules],
+        rows.vars,
+        rows.schedule,
     )
 
 
@@ -378,6 +421,7 @@ class StateDB:
         source: str,
         original_text: str | None = None,
         if_revision: int | None = None,
+        audit: tuple[str, str | None, dict[str, Any] | None] | None = None,
     ) -> int:
         """
         Replace the whole ruleset with ``raw`` (a parsed rules.yml) as one new revision
@@ -388,6 +432,7 @@ class StateDB:
             source: How ("import", "cli", ...)
             original_text: The YAML it came from, kept with the revision (comments included)
             if_revision: Refuse unless this is still the current revision
+            audit: (action, target, detail) of an audit entry written in the same transaction
 
         Returns:
             The new revision
@@ -405,23 +450,18 @@ class StateDB:
                 current = int(row[0] or 0)
                 if if_revision is not None and if_revision != current:
                     raise RevisionConflictError(current)
-                conn.execute("DELETE FROM rules")
-                conn.execute("DELETE FROM refs")
-                conn.execute("DELETE FROM ruleset_extra")
-                conn.executemany(
-                    "INSERT INTO rules (id, position, enabled, body) VALUES (?, ?, ?, ?)",
-                    rows.rules,
-                )
-                conn.executemany("INSERT INTO refs (kind, name, body) VALUES (?, ?, ?)", rows.refs)
-                conn.executemany("INSERT INTO ruleset_extra (key, body) VALUES (?, ?)", rows.extras)
+                write_rows(conn, rows)
                 revision = insert_revision(conn, actor, source, rows.snapshot, original_text)
+                if audit is not None:
+                    insert_audit(conn, actor, *audit)
                 conn.execute("COMMIT")
             except BaseException:
                 conn.execute("ROLLBACK")
                 raise
         logger.info(
             f"Ruleset revision {revision}: {len(rows.rules)} rule(s), {len(rows.refs)} ref(s), "
-            f"by {actor} ({source})"
+            f"{len(rows.vars)} var(s), {len(rows.schedule)} schedule entr(ies), by {actor} "
+            f"({source})"
         )
         return revision
 
@@ -554,6 +594,25 @@ class StateDB:
             finally:
                 dest.close()
 
+    def add_audit(
+        self, actor: str, action: str, target: str | None, detail: dict[str, Any] | None = None
+    ) -> None:
+        """One audit entry, in its own transaction"""
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                insert_audit(conn, actor, action, target, detail)
+                conn.execute("COMMIT")
+            except BaseException:
+                conn.execute("ROLLBACK")
+                raise
+
+    def has_audit(self, action: str) -> bool:
+        """Whether any audit entry is for ``action``"""
+        with self._connect() as conn:
+            row = conn.execute("SELECT 1 FROM audit_log WHERE action = ? LIMIT 1", (action,))
+            return row.fetchone() is not None
+
     def audit_entries(self, limit: int = 50) -> list[dict[str, Any]]:
         """The newest audit entries first"""
         with self._connect() as conn:
@@ -623,12 +682,61 @@ def _int(value: Any) -> int:
     return value if isinstance(value, int) and not isinstance(value, bool) else 0
 
 
+# The keys of the ruleset that have tables of their own; anything else is a ruleset_extra row
+_OWN_TABLES = ("rules", "refs", "schedule")
+
+
+def _has_table(conn: sqlite3.Connection, name: str) -> bool:
+    row = conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (name,))
+    return row.fetchone() is not None
+
+
 def read_ruleset(conn: sqlite3.Connection) -> dict[str, Any]:
-    """The ruleset the rows on ``conn`` hold; the caller holds the transaction"""
+    """The ruleset the rows on ``conn`` hold; the caller holds the transaction
+
+    A database before schema 4 (not migrated yet: a preview reads the live one as it is) has
+    its vars in refs and no schedule; it reads the same.
+    """
     extras = dict(conn.execute("SELECT key, body FROM ruleset_extra").fetchall())
     refs_rows = conn.execute("SELECT kind, name, body FROM refs ORDER BY rowid").fetchall()
     rule_rows = conn.execute("SELECT id, enabled, body FROM rules ORDER BY position").fetchall()
-    return _assemble(extras, refs_rows, rule_rows)
+    var_rows = schedule_rows = None
+    if _has_table(conn, "vars"):
+        var_rows = conn.execute("SELECT name, body FROM vars ORDER BY rowid").fetchall()
+    if _has_table(conn, "schedule"):
+        schedule_rows = conn.execute(
+            "SELECT position, cron, context FROM schedule ORDER BY position"
+        ).fetchall()
+    return _assemble(extras, refs_rows, rule_rows, var_rows, schedule_rows)
+
+
+def write_rows(conn: sqlite3.Connection, rows: _Rows) -> None:
+    """Replace the ruleset's rows on ``conn``, inside the caller's transaction
+
+    A database before schema 4 keeps its vars in refs, as that schema did, and has nowhere to
+    keep a schedule: one is refused rather than dropped.
+    """
+    has_vars = _has_table(conn, "vars")
+    has_schedule = _has_table(conn, "schedule")
+    if rows.schedule and not has_schedule:
+        raise StateError("the state database must be migrated before it can hold a schedule")
+    refs = rows.refs if has_vars else [*rows.refs, *(("vars", n, b) for n, b in rows.vars)]
+    conn.execute("DELETE FROM rules")
+    conn.execute("DELETE FROM refs")
+    conn.execute("DELETE FROM ruleset_extra")
+    conn.executemany(
+        "INSERT INTO rules (id, position, enabled, body) VALUES (?, ?, ?, ?)", rows.rules
+    )
+    conn.executemany("INSERT INTO refs (kind, name, body) VALUES (?, ?, ?)", refs)
+    conn.executemany("INSERT INTO ruleset_extra (key, body) VALUES (?, ?)", rows.extras)
+    if has_vars:
+        conn.execute("DELETE FROM vars")
+        conn.executemany("INSERT INTO vars (name, body) VALUES (?, ?)", rows.vars)
+    if has_schedule:
+        conn.execute("DELETE FROM schedule")
+        conn.executemany(
+            "INSERT INTO schedule (position, cron, context) VALUES (?, ?, ?)", rows.schedule
+        )
 
 
 def snapshot_json(raw: dict[str, Any]) -> str:
@@ -733,14 +841,28 @@ def preflight_state(path: Path, rules_file: Path) -> None:
     _pending_import(StateDB(path), rules_file)
 
 
-def open_state(path: Path, rules_file: Path) -> StateDB:
+def open_state(
+    path: Path,
+    rules_file: Path,
+    schedule: Sequence[Mapping[str, str]] = (),
+    config_file: Path | None = None,
+) -> StateDB:
     """
-    Open (and migrate) the state database at start, importing rules.yml once
+    Open (and migrate) the state database at start, importing rules.yml and the schedule once
 
     The file is imported only into an empty database; it is never written and, once the
     database holds a revision, never read again. A file imported before (its marker beside it)
     into what is now an empty database (a container recreated without the state volume) is
     imported again with a warning: edits made since the first import are not in the file.
+
+    ``schedule`` is config.yaml's own list (config_loader.file_schedule: empty when the
+    QBT_RULES_SCHEDULE_* variables replace it). It is imported once per database, into
+    whatever ruleset the database holds (the one just imported from rules.yml, or an existing
+    one on the upgrade that added the schedule table), and only while the database has no
+    schedule: an audit entry marks it done, so a schedule cleared since stays cleared. An empty
+    database with no rules.yml imports nothing (Config serves config.yaml's schedule until a
+    ruleset exists), so a rules.yml added later is still imported, with the schedule merged in.
+    config.yaml is never written.
 
     Raises:
         StateSchemaError: The database is newer than this code; it is left as it is
@@ -750,23 +872,56 @@ def open_state(path: Path, rules_file: Path) -> StateDB:
     # Validated before the database is even created, so a refused import leaves no trace
     pending = _pending_import(db, rules_file)
     db.migrate()
-    if pending is None or not db.is_empty():
+    was_empty = db.is_empty()
+    if pending is not None and was_empty:
+        text, raw = pending
+        marker = _marker(rules_file)
+        own_schedule = "schedule" in raw
+        audit = None
+        if schedule and own_schedule:
+            logger.warning(
+                f"{rules_file} has a schedule of its own, which is imported: the schedule in "
+                f"{config_file or 'config.yaml'} is not imported and no longer used"
+            )
+            audit = _schedule_audit(config_file, 0, kept=str(rules_file))
+        elif schedule:
+            raw = {**raw, "schedule": [dict(entry) for entry in schedule]}
+            audit = _schedule_audit(config_file, len(schedule))
+        # Merged with config.yaml's schedule, the file's text is no longer what's stored: the
+        # revision then keeps none, so the history shows its export, schedule included
+        kept_text = None if audit is not None and not own_schedule else text
+        revision = db.replace(
+            raw, actor="import", source="import", original_text=kept_text, audit=audit
+        )
+        if marker.exists():
+            logger.warning(
+                f"Imported {rules_file} again into an empty state database {path} (revision "
+                f"{revision}): it was imported before, and rule edits made since then are not in "
+                "the file. If the state database was lost, restore it from a backup or an export"
+            )
+        else:
+            logger.info(
+                f"Imported {rules_file} into the state database {path} (revision {revision}); "
+                "the file is left as it is and not read again: export with `qbt-rules rules "
+                "export`"
+            )
+        _write_marker(marker, path, revision)
+        if audit is not None and not own_schedule:
+            _schedule_imported(config_file, path, revision, len(schedule), was_empty)
         return db
-    text, raw = pending
+    if schedule and not db.is_empty():
+        # An empty database with no rules.yml imports nothing: the database would stop being
+        # empty and a rules.yml mounted later would never be imported. Config serves
+        # config.yaml's schedule until the first start that finds a ruleset
+        _import_schedule(db, schedule, config_file, was_empty)
+    return db
 
-    marker = rules_file.with_name(rules_file.name + IMPORTED_SUFFIX)
-    revision = db.replace(raw, actor="import", source="import", original_text=text)
-    if marker.exists():
-        logger.warning(
-            f"Imported {rules_file} again into an empty state database {path} (revision "
-            f"{revision}): it was imported before, and rule edits made since then are not in "
-            "the file. If the state database was lost, restore it from a backup or an export"
-        )
-    else:
-        logger.info(
-            f"Imported {rules_file} into the state database {path} (revision {revision}); the "
-            "file is left as it is and not read again: export with `qbt-rules rules export`"
-        )
+
+def _marker(source: Path) -> Path:
+    return source.with_name(source.name + IMPORTED_SUFFIX)
+
+
+def _write_marker(marker: Path, path: Path, revision: int) -> None:
     try:
         marker.write_text(
             f"imported into {path} as revision {revision} at {datetime.now(UTC).isoformat()}\n",
@@ -775,4 +930,74 @@ def open_state(path: Path, rules_file: Path) -> StateDB:
     except OSError as e:
         # A read-only directory (a bind mount) only loses the re-import warning
         logger.debug(f"Could not write {marker}: {e}")
-    return db
+
+
+def _schedule_audit(
+    config_file: Path | None, entries: int, kept: str | None = None
+) -> tuple[str, str | None, dict[str, Any]]:
+    detail: dict[str, Any] = {"entries": entries}
+    if kept is not None:
+        detail["kept"] = kept
+    return SCHEDULE_IMPORT_ACTION, None if config_file is None else str(config_file), detail
+
+
+def _import_schedule(
+    db: StateDB, schedule: Sequence[Mapping[str, str]], config_file: Path | None, was_empty: bool
+) -> None:
+    """config.yaml's schedule into the database's ruleset, once; see open_state"""
+    if db.has_audit(SCHEDULE_IMPORT_ACTION):
+        current = db.load().get("schedule") or []
+        if current != [dict(entry) for entry in schedule]:
+            logger.warning(
+                f"The schedule in {config_file or 'config.yaml'} is not used: it was imported "
+                f"into the state database {db.path} before, which holds the schedule now. Edit "
+                "it in the rules editor or with `qbt-rules rules import`, and remove it from "
+                "config.yaml"
+            )
+        return
+    for attempt in range(2):
+        revision, raw = db.load_with_revision()
+        if raw.get("schedule"):
+            # A schedule already there (an import, a restore) is never merged with this one;
+            # the audit entry still marks config.yaml's as done, so it never comes back
+            db.add_audit("import", *_schedule_audit(config_file, 0, kept=str(db.path)))
+            logger.warning(
+                f"The schedule in {config_file or 'config.yaml'} is not imported: the state "
+                f"database {db.path} has one already, which is used"
+            )
+            return
+        raw = {**raw, "schedule": [dict(entry) for entry in schedule]}
+        try:
+            revision = db.replace(
+                raw,
+                actor="import",
+                source="import",
+                audit=_schedule_audit(config_file, len(schedule)),
+                if_revision=revision,
+            )
+        except RevisionConflictError:
+            if attempt:
+                raise
+            continue  # a CLI write landed meanwhile: read it and try once more
+        _schedule_imported(config_file, db.path, revision, len(schedule), was_empty)
+        return
+
+
+def _schedule_imported(
+    config_file: Path | None, path: Path, revision: int, entries: int, was_empty: bool
+) -> None:
+    where = config_file or Path("config.yaml")
+    marker = _marker(where)
+    if was_empty and marker.exists():
+        logger.warning(
+            f"Imported the schedule ({entries} entr(ies)) from {where} again into an empty "
+            f"state database {path} (revision {revision}): it was imported before, and edits "
+            "made since then are not in the file"
+        )
+    else:
+        logger.info(
+            f"Imported the schedule ({entries} entr(ies)) from {where} into the state database "
+            f"{path} (revision {revision}); config.yaml's schedule is not read again"
+        )
+    if config_file is not None:
+        _write_marker(marker, path, revision)

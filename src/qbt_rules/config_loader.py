@@ -11,9 +11,15 @@ written (the editor creates it on its first save). An empty one is the same.
 Given the state database (record 0009, state.StateDB), the rules come from it instead and
 rules.yml is never read: the rows assemble into the same dict, checked and resolved the same
 way, and hot reload compares the ruleset revision instead of the file's identity.
+
+The schedule comes from the state database too (its ``schedule`` table, imported once from
+config.yaml), unless the QBT_RULES_SCHEDULE_* variables replace it, as they replace
+config.yaml's list: then those, fixed for the run. ``Config.schedule`` follows the revision
+like the rules, so the scheduler and the Start-job contexts see an edit without a restart.
 """
 
 import logging
+import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -23,11 +29,30 @@ from qbt_rules import config as settings_module
 from qbt_rules.errors import ConfigurationError
 from qbt_rules.resolver import RuleResolver
 from qbt_rules.rules_validation import check_rules_structure
+from qbt_rules.state import SCHEDULE_IMPORT_ACTION
 
 if TYPE_CHECKING:
     from qbt_rules.state import StateDB
 
 logger = logging.getLogger(__name__)
+
+# interpose's source for a schedule from config.yaml itself; "default" is none at all, and
+# anything else is the QBT_RULES_SCHEDULE_* variables (or the YAML file _FILE names)
+_FROM_FILE = "file"
+
+
+def schedule_override(settings: settings_module.Config) -> str | None:
+    """What replaces the schedule for this run (the QBT_RULES_SCHEDULE_* variables), or None"""
+    source = settings.sources.get("schedule", "default")
+    return None if source in (_FROM_FILE, "default") else source
+
+
+def file_schedule(settings: settings_module.Config) -> list[dict[str, str]]:
+    """config.yaml's own schedule, as state.open_state imports it: empty while the variables
+    replace it, so their list is never stored"""
+    if settings.sources.get("schedule") != _FROM_FILE:
+        return []
+    return [{"cron": entry.cron, "context": entry.context} for entry in settings.schedule]
 
 
 def load_yaml_file(file_path: Path) -> dict[str, Any]:
@@ -69,9 +94,16 @@ class Config:
         self.config_file = settings.config_file
         self.rules_file = settings.rules_file
         self.history_dir = settings.history_dir
-        self.schedule: list[dict[str, str]] = [
+        # The variables' list when they replace the schedule: fixed, the database's ignored
+        self.schedule_override = schedule_override(settings) if state is not None else None
+        self._schedule: list[dict[str, str]] = [
             {"cron": entry.cron, "context": entry.context} for entry in settings.schedule
         ]
+        # The worker, the scheduler and the API threads all reload and resolve through this one
+        # instance: reentrant, since get_rules holds it across its reload and its resolve
+        self._reload_lock = threading.RLock()
+        # The revision whose schedule failed to load, so the warning is logged once for it
+        self._schedule_failed: int | None = None
 
         # Resolver and cache for resolved rules (set by _load_rules)
         self._resolver: RuleResolver | None = None
@@ -131,6 +163,18 @@ class Config:
         # this is set inside _load_rules(), which get_rules() re-invokes
         # when rules.yml changes on disk.
         self.rules_version = raw_rules.get("version", 1)
+        if self.state is not None and self.schedule_override is None:
+            # Plain {cron, context} dicts, as config.yaml's gave: check_rules_structure has
+            # checked each one
+            schedule = [
+                {"cron": str(e["cron"]), "context": str(e["context"])}
+                for e in raw_rules.get("schedule") or []
+            ]
+            if not schedule and not self.state.has_audit(SCHEDULE_IMPORT_ACTION):
+                # config.yaml's until the server's first start imports it (a database the
+                # CLI made first, say); never again once it has
+                schedule = file_schedule(self.settings)
+            self._schedule = schedule
         self.rules = rules
         self._resolver = resolver
         self.revision = revision
@@ -144,6 +188,36 @@ class Config:
                 f"conditions={len(resolver.conditions)}, "
                 f"actions={len(resolver.actions)}"
             )
+
+    @property
+    def schedule(self) -> list[dict[str, str]]:
+        """
+        The schedule entries ({cron, context}) as of the current revision
+
+        From the state database, this checks the revision first (one indexed read), as a job
+        does for the rules: the scheduler reads it on every tick, so an edit needs no restart.
+        A reload that fails keeps the schedule last loaded, as get_rules() keeps the rules.
+        """
+        if self.state is not None and self.schedule_override is None:
+            try:
+                self.reload_rules()
+                self._schedule_failed = None
+            except Exception as e:
+                # Each tick retries; one warning per revision that fails, not one per tick
+                failed = self._safe_revision()
+                if failed is None or failed != self._schedule_failed:
+                    logger.warning(
+                        f"Failed to reload the schedule from {self.state.path}: {e}. Using the "
+                        "schedule last loaded."
+                    )
+                self._schedule_failed = failed
+        return self._schedule
+
+    def _safe_revision(self) -> int | None:
+        try:
+            return self.state.revision() if self.state is not None else None
+        except Exception:
+            return None
 
     def is_dry_run(self) -> bool:
         """Whether dry_run (QBT_RULES_DRY_RUN, or --dry-run) is on"""
@@ -180,12 +254,13 @@ class Config:
         Returns:
             True if the rules were reloaded
         """
-        stamp = self._current_rules_stamp()
-        if not force and stamp == self._rules_stamp:
-            return False
-        self._load_rules()
-        # The revision actually loaded, which a write since the check may have moved on
-        self._rules_stamp = (self.revision,) if self.state is not None else stamp
+        with self._reload_lock:
+            stamp = self._current_rules_stamp()
+            if not force and stamp == self._rules_stamp:
+                return False
+            self._load_rules()
+            # The revision actually loaded, which a write since the check may have moved on
+            self._rules_stamp = (self.revision,) if self.state is not None else stamp
         if self.state is not None:
             logger.info(f"Rules reloaded from the state database (revision {self.revision})")
         else:
@@ -217,42 +292,45 @@ class Config:
             >>> config.get_rules(resolved=False)  # Raw rules
             [{'id': 'cleanup', 'conditions': [{'$ref': 'conditions.well-seeded'}], ...}]
         """
-        try:
-            self.reload_rules()
-        except Exception as e:
-            # Keep existing rules on error - graceful degradation
-            where = self.state.path if self.state is not None else self.rules_file
-            logger.warning(f"Failed to reload rules from {where}: {e}. Using cached rules.")
+        # Held across reload, resolve and cache, so a reload in another thread (the
+        # scheduler's tick) can't pair new rules with an old resolver or cache stale ones
+        with self._reload_lock:
+            try:
+                self.reload_rules()
+            except Exception as e:
+                # Keep existing rules on error - graceful degradation
+                where = self.state.path if self.state is not None else self.rules_file
+                logger.warning(f"Failed to reload rules from {where}: {e}. Using cached rules.")
 
-        # Return raw rules if requested
-        if not resolved:
-            return self.rules
+            # Return raw rules if requested
+            if not resolved:
+                return self.rules
 
-        # Return cached resolved rules if available
-        if self._resolved_rules_cache is not None:
+            # Return cached resolved rules if available
+            if self._resolved_rules_cache is not None:
+                return self._resolved_rules_cache
+
+            # Resolve rules and cache the result
+            if self._resolver is None:
+                # No refs block - return raw rules
+                self._resolved_rules_cache = self.rules
+            else:
+                # Resolve each rule
+                resolved_rules = []
+                for rule in self.rules:
+                    try:
+                        resolved_rule = self._resolver.resolve_rule(rule)
+                        resolved_rules.append(resolved_rule)
+                    except Exception as e:
+                        # Log error with rule id for debugging
+                        rule_id = rule.get("id", "unknown")
+                        logger.error(f"Failed to resolve rule '{rule_id}': {e}")
+                        raise  # Re-raise to surface the error
+
+                self._resolved_rules_cache = resolved_rules
+                logger.debug(f"Resolved and cached {len(resolved_rules)} rules")
+
             return self._resolved_rules_cache
-
-        # Resolve rules and cache the result
-        if self._resolver is None:
-            # No refs block - return raw rules
-            self._resolved_rules_cache = self.rules
-        else:
-            # Resolve each rule
-            resolved_rules = []
-            for rule in self.rules:
-                try:
-                    resolved_rule = self._resolver.resolve_rule(rule)
-                    resolved_rules.append(resolved_rule)
-                except Exception as e:
-                    # Log error with rule id for debugging
-                    rule_id = rule.get("id", "unknown")
-                    logger.error(f"Failed to resolve rule '{rule_id}': {e}")
-                    raise  # Re-raise to surface the error
-
-            self._resolved_rules_cache = resolved_rules
-            logger.debug(f"Resolved and cached {len(resolved_rules)} rules")
-
-        return self._resolved_rules_cache
 
 
 def load_config(path: Path | None = None, environ: dict[str, str] | None = None) -> Config:

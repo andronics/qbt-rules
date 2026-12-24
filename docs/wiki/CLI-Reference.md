@@ -93,6 +93,9 @@ this version's (an older one is migrated, on the copy), and the rules' structure
 
 Print the effective configuration and where each value came from. Secrets: set or unset.
 
+The schedule is the one the server runs: the state database's once it holds the rules,
+unless the QBT_RULES_SCHEDULE_* variables replace it.
+
 | Option | Environment variable | Description |
 |---|---|---|
 | `--config`, `-c` | `QBT_RULES_CONFIG` | Config file (default /etc/qbt-rules/config.yaml; missing is fine). |
@@ -168,7 +171,7 @@ One job's state, timing and result.
 
 ### `qbt-rules rules export`
 
-Export the rules in the state database (state.path) as rules.yml YAML.
+Export the rules, vars and schedule in the state database (state.path) as rules.yml YAML.
 
 Comments are not kept; the revision imported from a file keeps that file's text. Exits 1
 when the database holds no rules, 2 when its schema is newer than this version knows.
@@ -183,11 +186,12 @@ when the database holds no rules, 2 when its schema is newer than this version k
 
 ### `qbt-rules rules import`
 
-Replace every rule and ref in the state database (state.path) with a rules.yml.
+Replace every rule, ref, var and schedule entry in the state database with a rules.yml.
 
 One new revision, which keeps the file's text; the running server picks it up on its next
-job. A file that fails validation (as `qbt-rules validate` checks it) changes nothing and
-exits 2, as does a database with a newer schema than this version knows.
+job, and the scheduler on its next tick. A file without `schedule:` leaves no schedule.
+A file that fails validation (as `qbt-rules validate` checks it) changes nothing and exits
+2, as does a database with a newer schema than this version knows.
 
 | Argument | Description |
 |---|---|
