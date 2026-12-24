@@ -36,9 +36,12 @@ from qbt_rules.api import (
     MAX_REQUEST_BYTES,
     NO_CONFIG_MESSAGE,
     TOO_LARGE_MESSAGE,
+    Admin,
     ApiError,
     CompatJSONResponse,
-    KeyOrSession,
+    Editor,
+    Viewer,
+    ViewerPost,
     error_responses,
     services,
 )
@@ -61,7 +64,9 @@ from qbt_rules.state import (
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(tags=["rules"], dependencies=KeyOrSession)
+# Each route names its role (records 0010, 0011): reads and validate viewer, the save editor,
+# the redacted config.yaml admin
+router = APIRouter(tags=["rules"])
 
 _CONTENT_BODY = {
     "requestBody": {
@@ -92,8 +97,23 @@ def _store(request: Request) -> EditableFile:
     return store
 
 
+def _role_state(request: Request) -> dict[str, Any] | None:
+    """Read-only for a caller below editor (record 0010: the UI hides what the role can't do)"""
+    from qbt_rules import auth
+
+    who = auth.current(request)
+    if who is not None and not auth.at_least(who.role, "editor"):
+        return {
+            "editable": False,
+            "readonly_reason": f"Saving needs the editor role; you have {who.role}",
+        }
+    return None
+
+
 def _editor_state(request: Request, store: EditableFile) -> dict[str, Any]:
     """Whether rules.yml can be saved from the editor right now, and why not"""
+    if (by_role := _role_state(request)) is not None:
+        return by_role
     if not request.app.state.config.editor_enabled:
         return {
             "editable": False,
@@ -105,6 +125,8 @@ def _editor_state(request: Request, store: EditableFile) -> dict[str, Any]:
 
 def _db_editor_state(request: Request, db: StateDB) -> dict[str, Any]:
     """Whether the ruleset can be saved from the editor right now, and why not"""
+    if (by_role := _role_state(request)) is not None:
+        return by_role
     if not request.app.state.config.editor_enabled:
         return {
             "editable": False,
@@ -212,6 +234,7 @@ async def _content(request: Request) -> tuple[str, dict[str, Any]]:
 
 @router.get(
     "/api/rules/source",
+    dependencies=Viewer,
     summary="rules.yml as text, with its ETag",
     response_model=m.RulesSource,
     responses={**error_responses(503), **AUTH_ERRORS},
@@ -236,6 +259,7 @@ def rules_source(request: Request) -> CompatJSONResponse:
 
 @router.post(
     "/api/rules/validate",
+    dependencies=ViewerPost,
     summary="Validate a candidate rules.yml without saving it",
     response_model=m.Validation,
     openapi_extra=_CONTENT_BODY,
@@ -249,6 +273,7 @@ async def rules_validate(request: Request) -> CompatJSONResponse:
 
 @router.put(
     "/api/rules/source",
+    dependencies=Editor,
     summary="Save rules.yml",
     response_model=m.SavedRules,
     openapi_extra=_CONTENT_BODY,
@@ -408,6 +433,7 @@ def _save(
 
 @router.get(
     "/api/rules/history",
+    dependencies=Viewer,
     summary="Previous versions of rules.yml, newest first",
     response_model=m.History,
     responses={**error_responses(503), **AUTH_ERRORS},
@@ -432,6 +458,7 @@ def rules_history(request: Request) -> CompatJSONResponse:
 
 @router.get(
     "/api/rules/history/{version_id}",
+    dependencies=Viewer,
     summary="One previous version's content",
     response_model=m.HistoryVersion,
     responses={**error_responses(404, 503), **AUTH_ERRORS},
@@ -452,6 +479,7 @@ def rules_history_version(request: Request, version_id: str) -> CompatJSONRespon
 
 @router.get(
     "/api/rules/catalog",
+    dependencies=Viewer,
     summary="The fields, operators and actions rules can use",
     response_model=m.Catalog,
     responses=AUTH_ERRORS,
@@ -467,6 +495,7 @@ def rules_catalog(request: Request) -> CompatJSONResponse:
 
 @router.get(
     "/api/config/source",
+    dependencies=Admin,
     summary="config.yaml as text, read-only, with credentials masked",
     response_model=m.ConfigSource,
     responses={**error_responses(503), **AUTH_ERRORS},

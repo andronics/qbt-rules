@@ -18,7 +18,7 @@
 <div class="card">
   <h2>Jobs</h2>
   {% if start_error %}<p class="form-error" role="alert">{{ start_error }}</p>{% endif %}
-  {% if contexts %}
+  {% if contexts and can('operator') %}
   <form class="start-form" method="post" action="{{ href('dashboard_jobs') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label for="context">Start a job for context:</label>
@@ -27,12 +27,14 @@
     </select>
     <button type="submit">Start</button>
   </form>
+  {% elif contexts %}
+  <p class="muted">Starting a job needs the operator role.</p>
   {% else %}
   <p class="muted">No contexts are configured (no rule or schedule entry names one), so there is nothing to start from here.</p>
   {% endif %}
   <form class="filter-form" method="get">
     <label for="status">Status:</label>
-    <select id="status" name="status" onchange="this.form.submit()">
+    <select id="status" name="status">
       <option value="" {{ 'selected' if not status else '' }}>All</option>
       {% for s in ['pending', 'processing', 'completed', 'failed', 'cancelled'] %}
       <option value="{{ s }}" {{ 'selected' if status == s else '' }}>{{ s }}</option>
@@ -68,4 +70,10 @@
   <p class="empty">No jobs found.</p>
   {% endif %}
 </div>
+{% endblock %}
+{% block scripts %}
+<script nonce="{{ csp_nonce() }}">
+  // The status filter submits on change (no inline handler: the CSP allows none)
+  document.getElementById('status').addEventListener('change', function () { this.form.submit(); });
+</script>
 {% endblock %}

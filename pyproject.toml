@@ -23,6 +23,8 @@ dependencies = [
     "qbittorrent-api>=2026.11.0",
     "croniter>=7.0.0",
     "requests>=2.31",
+    # OIDC sign-in (record 0013): ID-token signatures (RS256, ES256) against the issuer's JWKS
+    "pyjwt[crypto]>=2.10",
 ]
 
 [project.optional-dependencies]

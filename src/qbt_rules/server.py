@@ -21,11 +21,13 @@ logger = logging.getLogger(__name__)
 ACCESS_LOGGER = "uvicorn.access"
 REDACTED = "[REDACTED]"
 
-_KEY_PARAM = re.compile(r"(?i)([?&]key=)[^&#\s\"]*")
+# The API key, and the OIDC callback's code and state (record 0010: never logged)
+_KEY_PARAM = re.compile(r"(?i)([?&](?:key|code|state)=)[^&#\s\"]*")
 
 
 def redact_key(text: str) -> str:
-    """Every ``key=`` query parameter's value replaced with [REDACTED]."""
+    """Every ``key=``, ``code=`` and ``state=`` query parameter's value replaced with
+    [REDACTED]."""
     return _KEY_PARAM.sub(rf"\g<1>{REDACTED}", text)
 
 

@@ -120,7 +120,7 @@ def test_every_secret_left_at_its_default_shows_unset(write_config: Callable[...
 
     result = runner.invoke(app, ["config", "-c", str(write_config(""))])
     secrets = [s.key for s in SETTINGS if s.secret]
-    assert len(secrets) == 7
+    assert len(secrets) == 9
     for key in secrets:
         assert f"{key} = (unset)  (default)" in result.stdout
 

@@ -613,13 +613,17 @@ class StateDB:
             row = conn.execute("SELECT 1 FROM audit_log WHERE action = ? LIMIT 1", (action,))
             return row.fetchone() is not None
 
-    def audit_entries(self, limit: int = 50) -> list[dict[str, Any]]:
+    def audit_count(self) -> int:
+        with self._connect() as conn:
+            return int(conn.execute("SELECT COUNT(*) FROM audit_log").fetchone()[0])
+
+    def audit_entries(self, limit: int = 50, offset: int = 0) -> list[dict[str, Any]]:
         """The newest audit entries first"""
         with self._connect() as conn:
             rows = conn.execute(
                 "SELECT id, created_at, actor, action, target, detail FROM audit_log "
-                "ORDER BY id DESC LIMIT ?",
-                (limit,),
+                "ORDER BY id DESC LIMIT ? OFFSET ?",
+                (limit, offset),
             ).fetchall()
         return [
             {
