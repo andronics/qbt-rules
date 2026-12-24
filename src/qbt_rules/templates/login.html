@@ -65,7 +65,7 @@
     <div class="sub">dashboard sign-in</div>
     {% if signed_out %}<div class="note">Signed out.</div>{% endif %}
     {% if error %}<div class="error">{{ error }}</div>{% endif %}
-    {% if plain_http %}<div class="error">This page came over plain http, and the sign-in cookie is sent over https only (auth.secure_cookie), so the browser drops it. Use https, or http://localhost; on a test setup only, set QBT_RULES_AUTH_SECURE_COOKIE=false and restart.</div>{% endif %}
+    {% if plain_http %}<div class="error">If this address starts with http:// (not https://), the browser drops the sign-in cookie, which is sent over https only (auth.secure_cookie). Use https, or http://localhost; on a test setup only, set QBT_RULES_AUTH_SECURE_COOKIE=false and restart.</div>{% endif %}
     {% if oidc_on %}
     <a class="sso" href="{{ href('login_oidc', query={'next': next}) }}">Sign in with your identity provider</a>
     {% endif %}

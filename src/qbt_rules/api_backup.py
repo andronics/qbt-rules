@@ -15,7 +15,8 @@ up to ``backup.max_upload_mb``, and is two calls:
    copies the rows in one transaction with an audit entry. Without ``confirm`` the answer is
    428; with a sha256 that is not this archive's, or one this server has not previewed in the
    last PREVIEW_SECONDS (``Previews``), 412. So a restore is always of an archive that was
-   previewed, here and lately (a restart forgets the previews: preview again).
+   previewed, here and lately (a restart forgets the previews: preview again), and in the
+   scope it was previewed in: another scope is 409.
 
 The server's ``auth.session_secret`` (or ``session.key``) is outside the state database, so a
 restore keeps everyone's session, the restoring admin's included.
@@ -65,27 +66,30 @@ _MAX_PREVIEWS = 32
 
 
 class Previews:
-    """The archives previewed lately, by sha256: a confirm must name one of them."""
+    """The archives previewed lately, by sha256, each with the scope it was previewed in: a
+    confirm must name one of them, in that scope. Previewing the same archive again (in any
+    scope) replaces its entry, so the latest preview is the one a confirm must match."""
 
     def __init__(self, ttl: float = PREVIEW_SECONDS) -> None:
         self.ttl = ttl
         self._lock = threading.Lock()
-        self._seen: dict[str, float] = {}
+        self._seen: dict[str, tuple[float, str]] = {}
 
-    def add(self, digest: str, now: float | None = None) -> None:
+    def add(self, digest: str, scope: str, now: float | None = None) -> None:
         now = time.monotonic() if now is None else now
         with self._lock:
-            self._seen = {d: t for d, t in self._seen.items() if now - t < self.ttl}
+            self._seen = {d: e for d, e in self._seen.items() if now - e[0] < self.ttl}
             self._seen.pop(digest, None)
-            self._seen[digest] = now
+            self._seen[digest] = (now, scope)
             while len(self._seen) > _MAX_PREVIEWS:
                 self._seen.pop(next(iter(self._seen)))
 
-    def seen(self, digest: str, now: float | None = None) -> bool:
+    def scope(self, digest: str, now: float | None = None) -> str | None:
+        """The scope ``digest`` was last previewed in, or None: not previewed lately."""
         now = time.monotonic() if now is None else now
         with self._lock:
-            at = self._seen.get(digest)
-            return at is not None and now - at < self.ttl
+            entry = self._seen.get(digest)
+            return entry[1] if entry is not None and now - entry[0] < self.ttl else None
 
 
 def _previews(request: Request) -> Previews:
@@ -238,13 +242,22 @@ def _check_and_maybe_restore(
                 "Preview first: send the archive with ?preview=1, then again with "
                 "?confirm=<the preview's sha256>",
             )
-        if confirm.strip().lower() != digest or not _previews(request).seen(digest):
+        previewed = _previews(request).scope(digest)
+        if confirm.strip().lower() != digest or previewed is None:
             raise ApiError(
                 412,
                 "This archive was not previewed here in the last "
                 f"{PREVIEW_SECONDS // 60} minutes, or confirm is another archive's sha256: "
                 "preview it first",
                 {"sha256": digest},
+            )
+        if previewed != scope:
+            # What was shown is what may be done: scope all also replaces the audit log
+            raise ApiError(
+                409,
+                f"This archive was previewed with scope {previewed}, not {scope}: confirm "
+                f"with scope={previewed}, or preview it again with scope={scope}",
+                {"sha256": digest, "previewed_scope": previewed},
             )
     try:
         state.check_schema()
@@ -253,7 +266,7 @@ def _check_and_maybe_restore(
         ) as checked:
             shown = preview(state, checked, scope)
             if preview_only:
-                _previews(request).add(digest)
+                _previews(request).add(digest, scope)
                 return {"sha256": digest, "warnings": checked.warnings, **shown}
             done = restore_backup(
                 state,
@@ -296,7 +309,7 @@ def _check_and_maybe_restore(
         }
     },
     response_model=m.BackupPreview | m.BackupRestored,
-    responses={**error_responses(400, 412, 413, 422, 428, 500, 503), **AUTH_ERRORS},
+    responses={**error_responses(400, 409, 412, 413, 422, 428, 500, 503), **AUTH_ERRORS},
 )
 async def backup_restore(
     request: Request,

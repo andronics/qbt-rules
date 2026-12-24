@@ -159,7 +159,7 @@ Expected, once: the session cookie is now signed with its own key (`auth.session
 
 ### Signing in over plain http keeps returning to the sign-in page
 
-The session cookie is `Secure` (`auth.secure_cookie`, on by default since the backup routes release), so a browser on plain http drops it, and with it the form's CSRF token and an OIDC sign-in's state: the sign-in page comes back with "The sign-in form expired" (or the provider sign-in fails), and says the page came over plain http. Use https (a reverse proxy with TLS), `http://localhost`, or, on a test setup only, `QBT_RULES_AUTH_SECURE_COOKIE=false`.
+The session cookie is `Secure` (`auth.secure_cookie`, on by default since the backup routes release), so a browser on plain http drops it, and with it the form's CSRF token and an OIDC sign-in's state: the sign-in page comes back with "The sign-in form expired" (or the provider sign-in fails), with a note about http:// addresses. Behind a proxy that ends TLS, the note shows unless the proxy sends `X-Forwarded-Proto: https` (or `Forwarded: proto=https`); if your address is https://, the note isn't the cause: look at the proxy's cookie handling instead. Use https (a reverse proxy with TLS), `http://localhost`, or, on a test setup only, `QBT_RULES_AUTH_SECURE_COOKIE=false`.
 
 ### Setting up sign-in with authentik
 

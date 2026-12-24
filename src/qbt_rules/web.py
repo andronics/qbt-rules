@@ -334,6 +334,22 @@ def _cookie_dropped(request: Request) -> bool:
         request.app.state.config.secure_cookie
         and request.url.scheme == "http"
         and request.url.hostname not in LOCAL_HOSTS
+        and not _forwarded_https(request)
+    )
+
+
+def _forwarded_https(request: Request) -> bool:
+    """A proxy in front says it ended TLS (X-Forwarded-Proto, X-Forwarded-Scheme or
+    Forwarded's proto), though uvicorn doesn't trust it enough to change the scheme. Read for
+    the sign-in hint only, never for anything that decides access: a client can send these."""
+    headers = request.headers
+    for name in ("x-forwarded-proto", "x-forwarded-scheme"):
+        first = headers.get(name, "").split(",")[0].strip().lower()
+        if first == "https":
+            return True
+    forwarded = headers.get("forwarded", "").split(",")[0]
+    return any(
+        part.strip().lower() in ("proto=https", 'proto="https"') for part in forwarded.split(";")
     )
 
 

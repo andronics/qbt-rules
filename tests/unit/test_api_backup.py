@@ -317,10 +317,10 @@ def test_a_preview_expires() -> None:
     from qbt_rules.api_backup import Previews
 
     previews = Previews(ttl=60)
-    previews.add("a", now=0)
-    assert previews.seen("a", now=59)
-    assert not previews.seen("a", now=61)
-    assert not previews.seen("b", now=1)
+    previews.add("a", "rules", now=0)
+    assert previews.scope("a", now=59) == "rules"
+    assert previews.scope("a", now=61) is None
+    assert previews.scope("b", now=1) is None
 
 
 def test_a_failed_restore_hides_server_paths(
@@ -353,3 +353,35 @@ def test_a_cleanup_after_past_the_calendar_keeps_everything(db: StateDB) -> None
     _add_aged(db, "http.write", 400)
     assert api.prune_audit(db, 10**15) == 0
     assert "http.write" in [e["action"] for e in _audit(db)]
+
+
+def test_a_rules_preview_cannot_be_confirmed_as_all(
+    client: TestClient, db: StateDB, archive: bytes
+) -> None:
+    sha = _preview(client, archive, scope="rules").json()["sha256"]
+    audit_before = db.audit_entries(limit=200)
+    response = client.post(
+        "/api/backup/restore",
+        params={"confirm": sha, "scope": "all"},
+        content=archive,
+        headers={**KEY, **GZIP},
+    )
+    assert response.status_code == 409, response.text
+    assert "scope rules" in response.json()["message"]
+    assert _rule_ids(client) == ["other"]
+    # Nothing restored: the audit log keeps every entry it had (the refusal adds its own)
+    after = {e["id"] for e in db.audit_entries(limit=200)}
+    assert {e["id"] for e in audit_before} <= after
+    assert "backup.restore" not in [e["action"] for e in db.audit_entries(limit=200)]
+
+
+def test_a_confirm_in_the_previewed_scope_restores(client: TestClient, archive: bytes) -> None:
+    sha = _preview(client, archive, scope="all").json()["sha256"]
+    response = client.post(
+        "/api/backup/restore",
+        params={"confirm": sha, "scope": "all"},
+        content=archive,
+        headers={**KEY, **GZIP},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["scope"] == "all"
