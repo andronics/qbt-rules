@@ -148,10 +148,14 @@ def start_key_session(request: Request) -> None:
 # -- the audit ----------------------------------------------------------------------------------
 
 
-def _route(request: Request) -> str:
+def route_of(request: Request) -> str:
+    """The audit's target: the method and the route's path template"""
     route = request.scope.get("route")
     path = getattr(route, "path", None) or request.scope.get("path", "")
     return f"{request.method} {path}"
+
+
+_route = route_of
 
 
 class FailureThrottle:

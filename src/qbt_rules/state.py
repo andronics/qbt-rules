@@ -422,6 +422,7 @@ class StateDB:
         original_text: str | None = None,
         if_revision: int | None = None,
         audit: tuple[str, str | None, dict[str, Any] | None] | None = None,
+        audit_revision: bool = False,
     ) -> int:
         """
         Replace the whole ruleset with ``raw`` (a parsed rules.yml) as one new revision
@@ -433,6 +434,7 @@ class StateDB:
             original_text: The YAML it came from, kept with the revision (comments included)
             if_revision: Refuse unless this is still the current revision
             audit: (action, target, detail) of an audit entry written in the same transaction
+            audit_revision: Add the new revision to the audit entry's detail (``revision``)
 
         Returns:
             The new revision
@@ -453,7 +455,10 @@ class StateDB:
                 write_rows(conn, rows)
                 revision = insert_revision(conn, actor, source, rows.snapshot, original_text)
                 if audit is not None:
-                    insert_audit(conn, actor, *audit)
+                    action, target, detail = audit
+                    if audit_revision:
+                        detail = {**(detail or {}), "revision": revision}
+                    insert_audit(conn, actor, action, target, detail)
                 conn.execute("COMMIT")
             except BaseException:
                 conn.execute("ROLLBACK")
@@ -639,14 +644,40 @@ class StateDB:
 
     # -- revisions ------------------------------------------------------------------------------
 
-    def revisions(self) -> list[dict[str, Any]]:
-        """Every revision, newest first, without its snapshot"""
+    def revisions(self, limit: int = -1, offset: int = 0) -> list[dict[str, Any]]:
+        """The revisions, newest first, without their snapshots (every one by default)"""
         with self._connect() as conn:
             rows = conn.execute(
                 "SELECT revision, created_at, actor, source FROM ruleset_revisions "
-                "ORDER BY revision DESC"
+                "ORDER BY revision DESC LIMIT ? OFFSET ?",
+                (limit, offset),
             ).fetchall()
         return [{"revision": r[0], "created_at": r[1], "actor": r[2], "source": r[3]} for r in rows]
+
+    def revision_count(self) -> int:
+        with self._connect() as conn:
+            return int(conn.execute("SELECT COUNT(*) FROM ruleset_revisions").fetchone()[0])
+
+    def revision_entry(self, revision: int) -> dict[str, Any] | None:
+        """One revision's who, when and from where, with the revision before it (0 for none)"""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT revision, created_at, actor, source FROM ruleset_revisions "
+                "WHERE revision = ?",
+                (revision,),
+            ).fetchone()
+            if row is None:
+                return None
+            before = conn.execute(
+                "SELECT MAX(revision) FROM ruleset_revisions WHERE revision < ?", (revision,)
+            ).fetchone()
+        return {
+            "revision": row[0],
+            "created_at": row[1],
+            "actor": row[2],
+            "source": row[3],
+            "previous": int(before[0] or 0),
+        }
 
     def revision_snapshot(self, revision: int) -> dict[str, Any] | None:
         with self._connect() as conn:
@@ -811,13 +842,38 @@ def parse_rules_text(text: str, where: str) -> dict[str, Any]:
     return data if isinstance(data, dict) else {"rules": []}
 
 
+def keep_schedule(raw: dict[str, Any], current: dict[str, Any]) -> bool:
+    """Give an imported ruleset without a ``schedule`` key the current one (record 0011: only
+    an explicit empty schedule clears it). True when it did, so the imported text is no longer
+    what is stored."""
+    if "schedule" in raw or not current.get("schedule"):
+        return False
+    raw["schedule"] = current["schedule"]
+    return True
+
+
 def import_rules_text(db: StateDB, text: str, *, where: str, actor: str, source: str) -> int:
-    """Validate rules.yml text and store it as one new revision; nothing is written on error"""
+    """Validate rules.yml text and store it as one new revision; nothing is written on error.
+    A file without a ``schedule`` key leaves the schedule as it is (keep_schedule)."""
     raw = parse_rules_text(text, where)
-    try:
-        return db.replace(raw, actor=actor, source=source, original_text=text)
-    except RulesImportError as e:
-        raise RulesImportError(f"{where}: {e}") from None
+    for attempt in range(2):
+        revision, current = db.load_with_revision()
+        merged = dict(raw)
+        kept = keep_schedule(merged, current)
+        try:
+            return db.replace(
+                merged,
+                actor=actor,
+                source=source,
+                original_text=None if kept else text,
+                if_revision=revision,
+            )
+        except RevisionConflictError:
+            if attempt:
+                raise
+        except RulesImportError as e:
+            raise RulesImportError(f"{where}: {e}") from None
+    raise AssertionError("unreachable")  # pragma: no cover
 
 
 def _pending_import(db: StateDB, rules_file: Path) -> tuple[str, dict[str, Any]] | None:

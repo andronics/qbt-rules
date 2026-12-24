@@ -3,8 +3,9 @@
 On the state database (record 0009, point 4), which is how the server runs: the source is the
 ruleset's YAML export and its ETag the revision number; a save replaces the whole ruleset from
 the text as one new revision (validated first, refused with 412 if the revision moved, the
-text kept with the revision); the history is the earlier revisions. `PUT /api/rules/source`
-is deprecated: the Studio's structured edits replace it (record 0011).
+text kept with the revision); the history is the earlier revisions. The editor saves through
+`POST /api/rules/import`, which replaced `PUT /api/rules/source` (record 0011: removed); a
+text without a `schedule` key leaves the schedule as it is.
 
 A Config built without a state database (an embedding caller) keeps the file editor below.
 rules.yml is edited as text: the browser sends the whole file and the server writes exactly
@@ -39,7 +40,7 @@ from qbt_rules.api import (
     Admin,
     ApiError,
     CompatJSONResponse,
-    Editor,
+    EditorWrite,
     Viewer,
     ViewerPost,
     error_responses,
@@ -58,6 +59,7 @@ from qbt_rules.state import (
     RulesImportError,
     StateDB,
     export_yaml,
+    keep_schedule,
     normalise,
     parse_rules_text,
 )
@@ -271,24 +273,25 @@ async def rules_validate(request: Request) -> CompatJSONResponse:
     return CompatJSONResponse(await run_in_threadpool(validate_rules_text, content))
 
 
-@router.put(
-    "/api/rules/source",
-    dependencies=Editor,
-    summary="Save rules.yml",
-    response_model=m.SavedRules,
+@router.post(
+    "/api/rules/import",
+    dependencies=EditorWrite,
+    summary="Replace the whole ruleset with YAML text, as one revision",
+    response_model=m.Imported,
     openapi_extra=_CONTENT_BODY,
     responses={
         **error_responses(400, 403, 413, 428, 503),
-        412: {"model": m.Conflict, "description": "rules.yml changed since that ETag"},
+        412: {"model": m.Conflict, "description": "The rules changed since that revision"},
         422: {"model": m.Invalid, "description": "Validation found errors: not saved"},
         **AUTH_ERRORS,
     },
 )
-async def rules_save(request: Request) -> CompatJSONResponse:
-    """Send the ETag the edit started from as `If-Match` (or `etag` in the body). 200 when
-    saved or unchanged; the new ETag is in the body and the `ETag` header. On the state
-    database a save replaces the whole ruleset as one revision. Deprecated: the Studio's
-    structured edits replace it."""
+async def rules_import(request: Request) -> CompatJSONResponse:
+    """`content` is a whole rules.yml. Send the revision the edit started from (the ETag of
+    GET /api/rules/source or /api/rules/export) as `If-Match` (or `etag` in the body). 200
+    when saved or unchanged; the new revision is in the body and the `ETag` header. A text
+    without a `schedule` key leaves the schedule as it is; `schedule: []` clears it. Audited
+    as `rules.import`. Replaces `PUT /api/rules/source`, removed."""
     db = _rules(request).state
     if db is not None:
         content, body = await _content(request)
@@ -297,6 +300,17 @@ async def rules_save(request: Request) -> CompatJSONResponse:
     content, body = await _content(request)
     # The validation and the file write block: off the event loop
     return await run_in_threadpool(_save, request, store, content, body)
+
+
+@router.put("/api/rules/source", include_in_schema=False)
+def rules_source_removed() -> CompatJSONResponse:
+    """Removed (record 0011): answered here, or PUT /api/rules/{rule_id} would take it for a
+    rule called source and say something less useful"""
+    raise ApiError(
+        405,
+        "PUT /api/rules/source was removed: send the text to POST /api/rules/import",
+        headers={"Allow": "GET"},
+    )
 
 
 def _if_match(request: Request, body: dict[str, Any]) -> str:
@@ -319,8 +333,11 @@ def _save_db(
     if_match = _if_match(request, body)
 
     def conflict() -> ApiError:
+        current = _db_snapshot(db)
         return ApiError(
-            412, "The rules changed since you opened them", {"current": _db_snapshot(db)}
+            412,
+            "The rules changed since you opened them",
+            {"current": current, "revision": int(current["etag"])},
         )
 
     if not _is_number(if_match):
@@ -337,18 +354,29 @@ def _save_db(
     revision, current = db.load_with_revision()
     if int(if_match) != revision:
         raise conflict()
+    # The text no longer holds all that is stored once the schedule is kept: keep no text then
+    kept_text = None if keep_schedule(raw, current) else content
     try:
         changed = normalise(raw) != current
     except RulesImportError as e:
         raise ApiError(422, f"Not saved: {e}", {"validation": validation}) from None
     if changed:
         try:
+            from qbt_rules import auth
+
+            who = auth.current(request)
             revision = db.replace(
                 raw,
-                actor="editor",
-                source="editor",
-                original_text=content,
+                actor=who.actor if who else "editor",
+                source="import",
+                original_text=kept_text,
                 if_revision=revision,
+                audit=(
+                    "rules.import",
+                    auth.route_of(request),
+                    {"role": who.role if who else None},
+                ),
+                audit_revision=True,
             )
         except RevisionConflictError:
             raise conflict() from None
@@ -371,6 +399,7 @@ def _save_db(
     return CompatJSONResponse(
         {
             "saved": changed,
+            "revision": revision,
             "etag": str(revision),
             "modified_at": db.revision_created_at(revision),
             "size": len(text.encode("utf-8")),
@@ -422,6 +451,7 @@ def _save(
     return CompatJSONResponse(
         {
             "saved": changed,
+            "revision": None,
             "etag": snapshot.etag,
             "modified_at": snapshot.modified_at,
             "size": snapshot.size,

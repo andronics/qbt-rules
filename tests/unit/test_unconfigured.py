@@ -113,8 +113,8 @@ def test_the_editor_creates_rules_yml(config: Config) -> None:
     assert (source["content"], source["modified_at"], source["editable"]) == ("", None, True)
 
     rules = "rules:\n  - {id: first, conditions: [], actions: [{type: stop}]}\n"
-    response = client.put(
-        "/api/rules/source", json={"content": rules}, headers={**key, "If-Match": source["etag"]}
+    response = client.post(
+        "/api/rules/import", json={"content": rules}, headers={**key, "If-Match": source["etag"]}
     )
 
     assert response.status_code == 200

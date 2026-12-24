@@ -28,6 +28,7 @@ refs:
     ratio: 2
   conditions:
     seeded: {field: info.ratio, operator: ">=", value: "${vars.ratio}"}
+    unused: {field: info.name, operator: "==", value: u}
   actions:
     stop-it: [{type: stop}]
 rules:
@@ -131,7 +132,7 @@ WRITES: list[tuple[str, str, dict[str, Any], dict[str, Any]]] = [
         {"body": {"field": "info.ratio", "operator": ">", "value": 1}},
         {"body": {"field": "info.ratio", "operator": "?", "value": 1}},
     ),
-    ("DELETE", "/api/refs/actions/stop-it", {}, {}),
+    ("DELETE", "/api/refs/conditions/unused", {}, {}),
     (
         "POST",
         "/api/refs/conditions/seeded/rename",

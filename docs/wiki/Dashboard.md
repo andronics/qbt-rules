@@ -55,6 +55,8 @@ The Jobs page has a "Start a job for context" form: pick a context from the list
 
 The editor shows the rules as YAML exported from the state database (`/var/lib/qbt-rules/state.db`, see [In-Depth Configuration](In-Depth-Configuration#the-state-database)), and a save replaces them all as one new revision; `rules.yml` on disk is not written or read. Every earlier revision is in the history, the one imported from `rules.yml` with its original text and comments. The engine picks the new rules up on its next job, with no restart. Comments you type are kept in that save's revision, but the editor next shows the export, without them, and a save that changes only comments or formatting stores nothing ("unchanged"): put notes in a rule's `meta.description`.
 
+A save goes to `POST /api/rules/import` (it went to `PUT /api/rules/source`, now removed). The editor shows the schedule in the text, so a save keeps it as written. Deleting the whole `schedule:` block no longer clears it: a text without the key leaves the schedule as it is. Write `schedule: []` to clear it.
+
 The editor opens read-only, with a banner saying why, when:
 
 - `server.editor_enabled` is `false`;

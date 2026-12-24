@@ -1,7 +1,7 @@
 {
-  "case": "rules_save_403_session_without_csrf",
+  "case": "rules_import_403_session_without_csrf",
   "backend": "sqlite",
-  "request": "PUT /api/rules/source",
+  "request": "POST /api/rules/import",
   "status": 403,
   "content_type": "application/json",
   "headers": {},

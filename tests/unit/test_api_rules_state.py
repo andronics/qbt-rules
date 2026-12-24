@@ -62,8 +62,8 @@ def queue() -> MagicMock:
 
 
 def _put(client: TestClient, content: str, etag: str) -> httpx2.Response:
-    return client.put(
-        "/api/rules/source", json={"content": content}, headers={**KEY, "If-Match": f'"{etag}"'}
+    return client.post(
+        "/api/rules/import", json={"content": content}, headers={**KEY, "If-Match": f'"{etag}"'}
     )
 
 
@@ -143,7 +143,7 @@ def test_a_stale_etag_is_412_with_the_current_export(
 
 
 def test_no_if_match_is_428(client: TestClient) -> None:
-    response = client.put("/api/rules/source", json={"content": RULES}, headers=KEY)
+    response = client.post("/api/rules/import", json={"content": RULES}, headers=KEY)
     assert response.status_code == 428
 
 
@@ -188,7 +188,7 @@ def test_an_empty_database_reads_as_empty_at_revision_0(tmp_path: Path, queue: M
 
 @pytest.mark.parametrize("etag", ["²", "①", "\u0661"])
 def test_a_unicode_digit_etag_is_412_not_500(client: TestClient, etag: str) -> None:
-    response = client.put("/api/rules/source", json={"content": RULES, "etag": etag}, headers=KEY)
+    response = client.post("/api/rules/import", json={"content": RULES, "etag": etag}, headers=KEY)
     assert response.status_code == 412
 
 

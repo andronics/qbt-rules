@@ -674,7 +674,7 @@ def _(env):
     )
 
 
-@case("rules_save_200_saved")
+@case("rules_import_200_saved")
 def _(env):
     client = env.client()
     etag = env.etag(client)
@@ -682,120 +682,120 @@ def _(env):
     new = RULES.replace("stalledDL", "stalledUP")
     return _call(
         client,
-        "PUT",
-        "/api/rules/source",
+        "POST",
+        "/api/rules/import",
         headers={**KEY, "If-Match": f'"{etag}"'},
         json={"content": new},
     )
 
 
-@case("rules_save_200_unchanged")
+@case("rules_import_200_unchanged")
 def _(env):
     client = env.client()
     etag = env.etag(client)
     return _call(
         client,
-        "PUT",
-        "/api/rules/source",
+        "POST",
+        "/api/rules/import",
         headers={**KEY, "If-Match": f'W/"{etag}"'},
         json={"content": RULES},
     )
 
 
-@case("rules_save_200_etag_in_body")
+@case("rules_import_200_etag_in_body")
 def _(env):
     client = env.client()
     etag = env.etag(client)
     return _call(
         client,
-        "PUT",
-        "/api/rules/source",
+        "POST",
+        "/api/rules/import",
         headers=KEY,
         json={"content": RULES + "\n", "etag": etag},
     )
 
 
-@case("rules_save_400_no_content")
+@case("rules_import_400_no_content")
 def _(env):
     return _call(
         env.client(),
-        "PUT",
-        "/api/rules/source",
+        "POST",
+        "/api/rules/import",
         headers={**KEY, "If-Match": '"x"'},
         json={"etag": "x"},
     )
 
 
-@case("rules_save_401")
+@case("rules_import_401")
 def _(env):
-    return _call(env.client(), "PUT", "/api/rules/source", json={"content": RULES})
+    return _call(env.client(), "POST", "/api/rules/import", json={"content": RULES})
 
 
-@case("rules_save_403_editor_disabled")
+@case("rules_import_403_editor_disabled")
 def _(env):
     client = env.client(editor=False)
     etag = env.etag(client)
     return _call(
         client,
-        "PUT",
-        "/api/rules/source",
+        "POST",
+        "/api/rules/import",
         headers={**KEY, "If-Match": f'"{etag}"'},
         json={"content": RULES + "\n"},
     )
 
 
-@case("rules_save_403_session_without_csrf")
+@case("rules_import_403_session_without_csrf")
 def _(env):
     client = env.client()
     env.login(client)
     etag = client.get("/api/rules/source").json()["etag"]
     return _call(
         client,
-        "PUT",
-        "/api/rules/source",
+        "POST",
+        "/api/rules/import",
         headers={"If-Match": f'"{etag}"'},
         json={"content": RULES + "\n"},
     )
 
 
-@case("rules_save_412_stale_etag")
+@case("rules_import_412_stale_etag")
 def _(env):
     client = env.client()
     etag = env.etag(client)
     env.write_rules(RULES + "# edited elsewhere\n")
     return _call(
         client,
-        "PUT",
-        "/api/rules/source",
+        "POST",
+        "/api/rules/import",
         headers={**KEY, "If-Match": f'"{etag}"'},
         json={"content": RULES.replace("stalledDL", "stalledUP")},
     )
 
 
-@case("rules_save_422_invalid")
+@case("rules_import_422_invalid")
 def _(env):
     client = env.client()
     etag = env.etag(client)
     return _call(
         client,
-        "PUT",
-        "/api/rules/source",
+        "POST",
+        "/api/rules/import",
         headers={**KEY, "If-Match": f'"{etag}"'},
         json={"content": INVALID_RULES},
     )
 
 
-@case("rules_save_428_no_if_match")
+@case("rules_import_428_no_if_match")
 def _(env):
-    return _call(env.client(), "PUT", "/api/rules/source", headers=KEY, json={"content": RULES})
+    return _call(env.client(), "POST", "/api/rules/import", headers=KEY, json={"content": RULES})
 
 
-@case("rules_save_503_no_config")
+@case("rules_import_503_no_config")
 def _(env):
     return _call(
         env.client(with_config=False),
-        "PUT",
-        "/api/rules/source",
+        "POST",
+        "/api/rules/import",
         headers={**KEY, "If-Match": '"x"'},
         json={"content": RULES},
     )
@@ -804,8 +804,8 @@ def _(env):
 def _save_once(env, client):
     etag = env.etag(client)
     env.clock.set(FROZEN_AT + timedelta(minutes=5))
-    client.put(
-        "/api/rules/source",
+    client.post(
+        "/api/rules/import",
         headers={**KEY, "If-Match": f'"{etag}"'},
         json={"content": RULES.replace("stalledDL", "stalledUP")},
     )
