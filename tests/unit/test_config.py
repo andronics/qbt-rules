@@ -45,6 +45,17 @@ VARIABLES = [
     ("server.api_key", "QBT_RULES_SERVER_API_KEY"),
     ("server.workers", "QBT_RULES_SERVER_WORKERS"),
     ("server.editor_enabled", "QBT_RULES_SERVER_EDITOR_ENABLED"),
+    ("oidc.issuer", "QBT_RULES_OIDC_ISSUER"),
+    ("oidc.client_id", "QBT_RULES_OIDC_CLIENT_ID"),
+    ("oidc.client_secret", "QBT_RULES_OIDC_CLIENT_SECRET"),
+    ("oidc.scopes", "QBT_RULES_OIDC_SCOPES"),
+    ("oidc.group_claim", "QBT_RULES_OIDC_GROUP_CLAIM"),
+    ("oidc.group_roles", "QBT_RULES_OIDC_GROUP_ROLES"),
+    ("oidc.redirect_url", "QBT_RULES_OIDC_REDIRECT_URL"),
+    ("auth.key_login", "QBT_RULES_AUTH_KEY_LOGIN"),
+    ("auth.api_key_role", "QBT_RULES_AUTH_API_KEY_ROLE"),
+    ("auth.session_hours", "QBT_RULES_AUTH_SESSION_HOURS"),
+    ("auth.session_secret", "QBT_RULES_AUTH_SESSION_SECRET"),
     ("client.server_url", "QBT_RULES_CLIENT_SERVER_URL"),
     ("client.api_key", "QBT_RULES_CLIENT_API_KEY"),
     ("queue.backend", "QBT_RULES_QUEUE_BACKEND"),
@@ -77,6 +88,8 @@ VARIABLES = [
 
 SECRETS = {
     "server.api_key",
+    "oidc.client_secret",
+    "auth.session_secret",
     "client.api_key",
     "queue.redis_url",
     "qbittorrent.password",
@@ -749,3 +762,85 @@ def test_the_example_file_is_every_default() -> None:
     for setting in SETTINGS:
         assert cfg.sources[setting.key] == "file" or cfg.sources[setting.key].startswith("default")
         assert cfg.values[setting.key] == defaults.values[setting.key], setting.key
+
+
+# -- sign-in (record 0010) -------------------------------------------------------------------------
+
+_OIDC = {
+    "QBT_RULES_OIDC_ISSUER": "https://auth.test/application/o/qbt/",
+    "QBT_RULES_OIDC_CLIENT_ID": "qbt",
+    "QBT_RULES_OIDC_GROUP_ROLES": "qbtr-viewer=viewer, qbtr-admin=ADMIN",
+}
+
+
+def test_sign_in_defaults(config_path: Path) -> None:
+    cfg = load_config(config_path, environ={})
+    assert (cfg.key_login, cfg.api_key_role, cfg.session_hours) == (True, "admin", 12)
+    assert (cfg.oidc_scopes, cfg.oidc_group_claim) == ("openid profile email groups", "groups")
+    assert not cfg.oidc_enabled
+    assert cfg.oidc_problems == ()
+
+
+def test_oidc_settings(config_path: Path) -> None:
+    cfg = load_config(config_path, environ=_OIDC)
+    assert cfg.oidc_enabled
+    assert cfg.oidc_group_roles == (("qbtr-viewer", "viewer"), ("qbtr-admin", "admin"))
+
+
+def test_group_roles_in_the_file(write_config: Callable[..., Path]) -> None:
+    path = write_config(
+        "oidc:\n  issuer: https://auth.test/o/\n  client_id: qbt\n"
+        "  group_roles:\n    - qbtr-editor=editor\n    - a=b=operator\n"
+    )
+    cfg = load_config(path, environ={})
+    assert cfg.oidc_group_roles == (("qbtr-editor", "editor"), ("a=b", "operator"))
+    assert cfg.oidc_enabled
+
+
+@pytest.mark.parametrize(
+    ("changes", "problem"),
+    [
+        ({"QBT_RULES_OIDC_GROUP_ROLES": "qbtr-admin=root"}, "'qbtr-admin=root' is not group=role"),
+        ({"QBT_RULES_OIDC_GROUP_ROLES": "qbtr-admin"}, "is not group=role"),
+        ({"QBT_RULES_OIDC_GROUP_ROLES": ""}, "oidc.group_roles is empty"),
+        ({"QBT_RULES_OIDC_ISSUER": "http://auth.test/"}, "must be an https:// URL"),
+        ({"QBT_RULES_OIDC_CLIENT_ID": ""}, "oidc.client_id is not"),
+    ],
+)
+def test_a_bad_oidc_setting_turns_oidc_off_but_still_loads(
+    config_path: Path, changes: dict[str, str], problem: str
+) -> None:
+    cfg = load_config(config_path, environ={**_OIDC, **changes})
+    assert not cfg.oidc_enabled
+    assert any(problem in p for p in cfg.problems), cfg.problems
+
+
+@pytest.mark.parametrize("issuer", ["http://localhost:9000/realms/dev", "http://127.0.0.1/x"])
+def test_a_local_http_issuer_is_allowed(config_path: Path, issuer: str) -> None:
+    cfg = load_config(config_path, environ={**_OIDC, "QBT_RULES_OIDC_ISSUER": issuer})
+    assert cfg.oidc_enabled
+
+
+def test_no_sign_in_method_left_is_a_problem(config_path: Path) -> None:
+    cfg = load_config(config_path, environ={"QBT_RULES_AUTH_KEY_LOGIN": "false"})
+    assert any("nobody can sign in" in p for p in cfg.problems)
+    on = load_config(config_path, environ={**_OIDC, "QBT_RULES_AUTH_KEY_LOGIN": "false"})
+    assert not any("nobody can sign in" in p for p in on.problems)
+
+
+def test_a_bad_api_key_role_is_refused(config_path: Path) -> None:
+    with pytest.raises(ConfigError, match=r"auth\.api_key_role"):
+        load_config(config_path, environ={"QBT_RULES_AUTH_API_KEY_ROLE": "root"})
+
+
+def test_the_oidc_secrets_are_secrets(config_path: Path) -> None:
+    cfg = load_config(
+        config_path,
+        environ={
+            "QBT_RULES_OIDC_CLIENT_SECRET": "cs-fixture",
+            "QBT_RULES_AUTH_SESSION_SECRET": "ss",
+        },
+    )
+    assert str(cfg.oidc_client_secret) == "********"
+    assert cfg.oidc_client_secret.reveal() == "cs-fixture"
+    assert cfg.session_secret.reveal() == "ss"

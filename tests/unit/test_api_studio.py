@@ -196,9 +196,9 @@ def test_a_session_reads_the_studio_routes_jobs_and_stats(client: TestClient) ->
         assert client.get(path).status_code == 200, path
 
 
-def test_a_session_still_cannot_cancel_a_job_or_read_metrics(client: TestClient) -> None:
+def test_a_session_cannot_cancel_without_csrf_or_read_metrics(client: TestClient) -> None:
     _login(client)
-    assert client.delete("/api/jobs/job-1").status_code in (401, 403)
+    assert client.delete("/api/jobs/job-1").status_code == 403
     assert client.get("/metrics").status_code in (401, 404)
 
 

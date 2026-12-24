@@ -57,12 +57,14 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
 from typing import Any
+from urllib.parse import urlsplit
 
 import yaml
 from croniter import croniter
 from interpose.secret import Secret
 from interpose.settings import (
     ConfigError,
+    Resolved,
     Setting,
     Settings,
     Value,
@@ -286,6 +288,72 @@ SETTINGS = Settings(
             "Allow saving `rules.yml` from the dashboard's rules editor. `false` keeps it "
             "read-only.",
         ),
+        # Sign-in (records 0010, 0013). Read from the environment and the file only, never a
+        # database, so a bad value can't lock everyone out: fix the env or file and restart.
+        # The oidc.* values are checked by load_config, not with check=: a bad one turns OIDC
+        # off with a problem in /api/health, and the server still starts for the key form.
+        Setting(
+            "oidc.issuer",
+            "",
+            "The OIDC issuer URL (authentik: `https://<host>/application/o/<slug>/`). Empty: no "
+            "OIDC sign-in. Discovery reads `<issuer>/.well-known/openid-configuration` at the "
+            "first sign-in, never at start.",
+        ),
+        Setting("oidc.client_id", "", "The OIDC client ID qbt-rules signs in as."),
+        Setting(
+            "oidc.client_secret",
+            "",
+            "The OIDC client secret (a confidential client). Empty: a public client, PKCE only.",
+            secret=True,
+        ),
+        Setting(
+            "oidc.scopes",
+            "openid profile email groups",
+            "The scopes asked for, space-separated; `openid` is always sent.",
+        ),
+        Setting(
+            "oidc.group_claim",
+            "groups",
+            "The ID-token (or userinfo) claim holding the user's groups.",
+        ),
+        Setting(
+            "oidc.group_roles",
+            "",
+            "Which group gives which role: `group=role` items (roles `viewer`, `operator`, "
+            "`editor`, `admin`). The highest match wins; a user in no listed group is refused.",
+            is_list=True,
+        ),
+        Setting(
+            "oidc.redirect_url",
+            "",
+            "The callback URL registered with the provider, when the server can't work it out "
+            "behind a proxy (`https://<host>/<prefix>/auth/callback`). Empty: from the request.",
+        ),
+        Setting(
+            "auth.key_login",
+            True,
+            "Offer the API-key form on the sign-in page. Keep it on until OIDC sign-in is proven: "
+            "it is the way back in when the OIDC settings are wrong.",
+        ),
+        Setting(
+            "auth.api_key_role",
+            "admin",
+            "The role of the API key (the CLI, scripts, webhooks) and of a key-form sign-in.",
+            check=one_of("viewer", "operator", "editor", "admin"),
+        ),
+        Setting(
+            "auth.session_hours",
+            12,
+            "How long an OIDC sign-in lasts, in hours. A key-form sign-in lasts 31 days.",
+            check=positive,
+        ),
+        Setting(
+            "auth.session_secret",
+            "",
+            "The key that signs the session cookie. Empty: generated once into `session.key` in "
+            "`state_dir` (mode 0600), outside the state database and its backups.",
+            secret=True,
+        ),
         Setting(
             "client.server_url",
             "http://localhost:5000",
@@ -492,6 +560,20 @@ class Config:
     backup_keep: int = 7
     backup_schedule: str = "0 3 * * *"
     backup_max_upload_mb: int = 64
+    # Sign-in (record 0010); defaults keep Configs built by hand working
+    oidc_issuer: str = ""
+    oidc_client_id: str = ""
+    oidc_client_secret: Secret = field(default_factory=lambda: Secret(""))
+    oidc_scopes: str = "openid profile email groups"
+    oidc_group_claim: str = "groups"
+    oidc_group_roles: tuple[tuple[str, str], ...] = ()
+    oidc_redirect_url: str = ""
+    key_login: bool = True
+    api_key_role: str = "admin"
+    session_hours: int = 12
+    session_secret: Secret = field(default_factory=lambda: Secret(""))
+    # What is wrong with the oidc.* settings: any one turns OIDC sign-in off
+    oidc_problems: tuple[str, ...] = ()
     # Deprecated spellings in use (the server.* aliases): the server logs each at startup.
     warnings: tuple[str, ...] = ()
     # Setting key -> where its value came from ("default", "file", an env var name).
@@ -500,8 +582,22 @@ class Config:
     values: Mapping[str, object] = field(default_factory=dict)
 
     @property
+    def oidc_enabled(self) -> bool:
+        """OIDC sign-in is offered: an issuer and a client ID, and nothing wrong with oidc.*"""
+        return bool(self.oidc_issuer and self.oidc_client_id and not self.oidc_problems)
+
+    @property
     def problems(self) -> tuple[str, ...]:
         """What the server starts without but can't fully work without: /api/health lists them"""
+        found = self.oidc_problems
+        if not self.key_login and not self.oidc_enabled:
+            found += (
+                "auth.key_login is false and OIDC sign-in is off, so nobody can sign in to the "
+                "dashboard: set the oidc.* settings or auth.key_login true, and restart",
+            )
+        return found + self._key_problems()
+
+    def _key_problems(self) -> tuple[str, ...]:
         if self.api_key:
             return ()
         if PLACEHOLDER_SOURCE in self.sources.get("server.api_key", ""):
@@ -576,6 +672,8 @@ def load_config(path: Path | None = None, environ: Mapping[str, str] | None = No
             return Secret("")
         return value
 
+    group_roles, oidc_problems = _oidc_settings(r)
+
     retention = duration_seconds(r.str("queue.cleanup_after")) or None
     max_age = duration_seconds(r.str("integrations.trackie.max_age"))
     assert max_age is not None  # noqa: S101  its check= accepted it
@@ -626,10 +724,64 @@ def load_config(path: Path | None = None, environ: Mapping[str, str] | None = No
         backup_keep=r.int("backup.keep"),
         backup_schedule=r.str("backup.schedule"),
         backup_max_upload_mb=r.int("backup.max_upload_mb"),
+        oidc_issuer=r.str("oidc.issuer").strip(),
+        oidc_client_id=r.str("oidc.client_id").strip(),
+        oidc_client_secret=r.secret("oidc.client_secret"),
+        oidc_scopes=r.str("oidc.scopes"),
+        oidc_group_claim=r.str("oidc.group_claim").strip(),
+        oidc_group_roles=group_roles,
+        oidc_redirect_url=r.str("oidc.redirect_url").strip(),
+        key_login=r.bool("auth.key_login"),
+        api_key_role=r.str("auth.api_key_role"),
+        session_hours=r.int("auth.session_hours"),
+        session_secret=r.secret("auth.session_secret"),
+        oidc_problems=tuple(oidc_problems),
         warnings=tuple(warnings),
         sources=sources,
         values=values,
     )
+
+
+# -- sign-in ------------------------------------------------------------------------------------
+
+ROLES = ("viewer", "operator", "editor", "admin")
+LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
+
+
+def _oidc_settings(r: Resolved) -> tuple[tuple[tuple[str, str], ...], list[str]]:
+    """oidc.group_roles as (group, role) pairs, and what is wrong with the oidc.* settings.
+
+    Never a ConfigError: a wrong OIDC value must not stop the server, or the key form with it
+    (record 0010). Each problem turns OIDC sign-in off and is listed in /api/health.
+    """
+    problems: list[str] = []
+    pairs: list[tuple[str, str]] = []
+    for item in r.list("oidc.group_roles"):
+        # The last "=": a role never holds one, a group name might
+        group, sep, role = item.rpartition("=")
+        group, role = group.strip(), role.strip().lower()
+        if not sep or not group or role not in ROLES:
+            problems.append(
+                f"oidc.group_roles: {item!r} is not group=role with a role of "
+                f"{', '.join(ROLES)}: OIDC sign-in is off until it is fixed"
+            )
+            continue
+        pairs.append((group, role))
+    issuer = r.str("oidc.issuer").strip()
+    if issuer:
+        url = urlsplit(issuer)
+        if url.scheme != "https" and not (url.scheme == "http" and url.hostname in LOCAL_HOSTS):
+            problems.append(
+                f"oidc.issuer must be an https:// URL, got {issuer!r}: OIDC sign-in is off"
+            )
+        if not r.str("oidc.client_id").strip():
+            problems.append("oidc.issuer is set but oidc.client_id is not: OIDC sign-in is off")
+        if not pairs and not problems:
+            problems.append(
+                "oidc.group_roles is empty, so every OIDC sign-in would be refused: OIDC sign-in "
+                "is off until a group is given a role"
+            )
+    return tuple(pairs), problems
 
 
 # -- what interpose doesn't do ------------------------------------------------------------------

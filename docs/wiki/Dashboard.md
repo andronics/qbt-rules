@@ -13,13 +13,20 @@ The dashboard reuses the exact same data the [JSON API](HTTP-API-Reference) alre
 | Job detail | `/jobs/<job_id>` | Full job record — status, timing, result, error |
 | Rules | `/rules` | Read-only view of the currently-loaded `rules.yml`, in execution order, with each rule's resolved YAML |
 | Rules editor | `/rules/edit` | Edit the rules as YAML in the browser: validates as you type, saves with conflict detection, keeps every earlier revision (see [HTTP API Reference](HTTP-API-Reference#rules-editor-endpoints) and [Saving the rules](#saving-the-rules)) |
-| Login | `/login` | API key entry form |
+| Sign in | `/login` | Sign in with the identity provider (OIDC), or with the API key |
 
 ### Authentication
 
-Same key as the JSON API (see [Security](Security#api-authentication)). Open any dashboard page without a session and you're redirected to `/login?next=<that page>`, which asks for the API key once and keeps you signed in with a session cookie (`qbt_rules_session`, valid for 31 days; changing the API key logs everyone out). The form posts the key in the request body, never in a URL, along with a CSRF token from your session. After signing in you land back on the page you asked for: `next` only ever holds a path on this server (a full URL, `//host` or a backslash trick is reduced to a path), so a crafted link can't send you to another site. The JSON API accepts the same session, so the dashboard's pages call it directly. 0.11 changed the cookie, so a 0.10.x login is dropped once on upgrade.
+Open any dashboard page without a session and you're redirected to `/login?next=<that page>`. It offers:
 
-With no API key configured, the pages send you to the login form, which says what to set instead of asking for a key.
+- **Sign in with your identity provider**, when OIDC is configured ([Security](Security#sign-in-and-roles), and [Troubleshooting](Troubleshooting#setting-up-sign-in-with-authentik) for authentik): the provider asks who you are, sends you back to `/auth/callback`, and your groups give you a role. A user in no group with a role is told so and not signed in. The session lasts `auth.session_hours` (12).
+- **The API key form**, while `auth.key_login` is on (the default): the key once, posted in the request body (never in a URL) with a CSRF token. You get the key's role (`auth.api_key_role`, `admin` by default) for 31 days; changing the API key ends those sessions.
+
+After signing in you land back on the page you asked for: `next` only ever holds a path on this server (a full URL, `//host` or a backslash trick is reduced to a path), so a crafted link can't send you to another site. The header shows who you are and your role, and a **Sign out** button (after an OIDC sign-in it also takes you to the provider's sign-out page). The JSON API accepts the same session, so the dashboard's pages call it directly.
+
+**Roles:** every page needs `viewer`. Starting a job needs `operator` (the form is hidden below it); saving the rules needs `editor`; the editor's `config.yaml` tab needs `admin`. The server refuses what a role can't do whatever the page shows. The roles upgrade changed the session's signing key, so every earlier sign-in ends once.
+
+With no sign-in method left (`auth.key_login: false` and no working OIDC) the page says what to set; with the key form on but no API key configured, it says that instead.
 
 **A one-off link with `?key=`** still works, as a way in (a bookmark, a link from another tool):
 
@@ -27,7 +34,7 @@ With no API key configured, the pages send you to the login form, which says wha
 http://localhost:5000/jobs?key=YOUR_API_KEY
 ```
 
-A valid key starts the same session and then redirects to the same URL **without** `key=` (other query parameters are kept), so the key doesn't stay in the address bar, and the page you end up on (and its history entry) doesn't carry it. 0.10.x served the page with the key left in the URL, and its links carried it forward; since 0.11 no dashboard link carries the key. The first request still has the key in its URL, so it can still reach the browser history as a redirected entry, and anything that logs full URLs in front of the server (a reverse proxy) sees it once: prefer the form. The server's own access log replaces every `key=` value with `[REDACTED]`. A wrong key sends you to the login form with an error. A script can send the key as an `X-API-Key` header instead, which signs in and serves the page directly.
+A valid key starts the same session and then redirects to the same URL **without** `key=` (other query parameters are kept), so the key doesn't stay in the address bar, and the page you end up on (and its history entry) doesn't carry it. 0.10.x served the page with the key left in the URL, and its links carried it forward; since 0.11 no dashboard link carries the key. The first request still has the key in its URL, so it can still reach the browser history as a redirected entry, and anything that logs full URLs in front of the server (a reverse proxy) sees it once: prefer the form. The server's own access log replaces every `key=` value with `[REDACTED]`. A wrong key sends you to the login form with an error. A script can send the key as an `X-API-Key` header instead, which signs in and serves the page directly. Both need `auth.key_login` on.
 
 ### Behind a Reverse Proxy
 
@@ -39,6 +46,7 @@ Static files (`/static/...`, the editor's script and the vendored Ace editor) ne
 
 The Jobs page has a "Start a job for context" form: pick a context from the list and press Start. The list is read on every page load from the running config: every context named by a rule's `context:` (a string or a list) and by a `schedule` entry, sorted, without duplicates. Nothing is cached, so a rule saved in the editor shows up on the next load. The form queues the job exactly as `POST /api/execute` and the scheduler do, then takes you to the new job's page.
 
+- Starting a job needs the `operator` role; below it the form is replaced by a note, and a crafted post is refused with `403`.
 - The form carries your session's CSRF token; a missing or wrong one is refused with `403` and nothing is queued.
 - A context that is not in the list right now (a crafted request, or a rule removed while the page was open) is refused with `400`.
 - With no context configured, the form is replaced by a note saying so. A job with no context, or a dry run, is still started with the [CLI](CLI-Reference) or the [HTTP API](HTTP-API-Reference).
@@ -70,4 +78,4 @@ This is intentionally minimal:
 
 - [HTTP API Reference](HTTP-API-Reference) — the JSON endpoints the dashboard's data comes from
 - [Architecture Internals](Architecture-Internals) — how `web.py` fits into the overall process model
-- [Security](Security) — API key management and network exposure guidance
+- [Security](Security) — sign-in, roles, API key management and network exposure guidance

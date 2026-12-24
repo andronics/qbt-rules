@@ -207,6 +207,8 @@ def test_openapi_documents_the_routes(settings: Config) -> None:
         "/readyz",
         "/api/execute",
         "/api/jobs",
+        "/api/me",
+        "/api/audit",
         "/api/jobs/{job_id}",
         "/api/health",
         "/api/stats",
