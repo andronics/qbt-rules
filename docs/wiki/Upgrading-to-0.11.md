@@ -136,3 +136,13 @@ The release after 0.11.6 reads its settings with the [settings](https://github.c
 - **A value PyYAML can't build** (`password: !!int ...`, a bad `!!timestamp`) or a file nested thousands deep: 0.11.6 stopped with a Python traceback, which could show the value; now it is the same `cannot parse ...: invalid YAML` error, by position, never the value.
 - **A `_FILE` variable holding a path the system can't use** (a NUL byte in it) is now a configuration error, `cannot read QBT_RULES_<KEY>_FILE: not a usable path`, where 0.11.6 stopped with a Python traceback.
 - **A metrics multiprocess variable** (`metrics.multiproc_dir`, `QBT_RULES_METRICS_MULTIPROC_DIR`, `PROMETHEUS_MULTIPROC_DIR`) is still refused, and the message no longer names interpose: `... its metrics live in memory (not prometheus_client), so there is no multiprocess directory ...`.
+
+## The Studio's write routes: `PUT /api/rules/source` is removed (breaking)
+
+The release after 0.11.6 adds the Studio's write routes (rules and refs create, replace and delete; reorder; ref rename; extract and inline with a preview; revisions and restore; YAML export and import: see [HTTP API Reference](HTTP-API-Reference#studio-write-endpoints)). It also changes the HTTP API in ways that break a script:
+
+- **`PUT /api/rules/source` is removed** (it answers `405`). Send the same body (`{"content": "<yaml>"}`, with `If-Match`) to `POST /api/rules/import` instead. The reply is the same, plus `revision`. `GET /api/rules/source` is unchanged. The dashboard's editor already uses the new route.
+- **An import without a `schedule` key keeps the schedule.** The editor's save (`PUT /api/rules/source`) and `qbt-rules rules import` used to clear the schedule when the text had no `schedule:`; `POST /api/rules/import` and the command now keep it. Now only an explicit `schedule: []` clears it. That revision keeps no original text: the file no longer holds everything that is stored, so the history shows its export.
+- **The editor's saves are audited once, as `rules.import`.** They were `http.write` entries. Every Studio write is audited as `rules.*` or `refs.*`, in the transaction that makes its revision, with `detail.revision`. A write the server refuses (`412`, `422`) leaves no entry.
+
+Nothing in `config.yaml`, the environment or the state database changes. Rolling back needs only the old tag, and any script moved to `POST /api/rules/import` moved back.

@@ -1,7 +1,7 @@
 {
-  "case": "rules_save_412_stale_etag",
+  "case": "rules_import_412_stale_etag",
   "backend": "redis",
-  "request": "PUT /api/rules/source",
+  "request": "POST /api/rules/import",
   "status": 412,
   "content_type": "application/json",
   "headers": {},

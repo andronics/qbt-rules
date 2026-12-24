@@ -25,16 +25,30 @@ Generated from the code: don't edit the table, run `uv run scripts/gen-wiki.py`.
 | `DELETE` | `/api/jobs/{job_id}` | Cancel a pending job |
 | `GET` | `/api/jobs/{job_id}` | One job |
 | `GET` | `/api/me` | Who is asking: sub, name, role and the session's CSRF token |
+| `POST` | `/api/refactor/extract` | Extract a block of a rule into a new ref |
+| `POST` | `/api/refactor/inline` | Inline a ref into everything that uses it |
 | `GET` | `/api/refs` | Every reusable ref, raw and resolved |
+| `POST` | `/api/refs` | Add a ref |
+| `DELETE` | `/api/refs/{kind}/{name}` | Delete a ref |
 | `GET` | `/api/refs/{kind}/{name}` | One reusable ref, raw and resolved |
+| `PUT` | `/api/refs/{kind}/{name}` | Replace a ref's body |
+| `POST` | `/api/refs/{kind}/{name}/rename` | Rename a ref and rewrite everything that uses it |
 | `GET` | `/api/rules` | The ruleset as JSON, raw and resolved |
+| `POST` | `/api/rules` | Add a rule |
 | `GET` | `/api/rules/catalog` | The fields, operators and actions rules can use |
+| `GET` | `/api/rules/export` | The ruleset as rules.yml YAML |
 | `GET` | `/api/rules/history` | Previous versions of rules.yml, newest first |
 | `GET` | `/api/rules/history/{version_id}` | One previous version's content |
+| `POST` | `/api/rules/import` | Replace the whole ruleset with YAML text, as one revision |
+| `POST` | `/api/rules/reorder` | Put every rule in a new order |
+| `GET` | `/api/rules/revisions` | The ruleset's revisions, newest first |
+| `GET` | `/api/rules/revisions/{revision}` | One revision: its ruleset, its text and its diff from the one before |
+| `POST` | `/api/rules/revisions/{revision}/restore` | Make an earlier revision's ruleset the current one |
 | `GET` | `/api/rules/source` | rules.yml as text, with its ETag |
-| `PUT` | `/api/rules/source` | Save rules.yml |
 | `POST` | `/api/rules/validate` | Validate a candidate rules.yml without saving it |
+| `DELETE` | `/api/rules/{rule_id}` | Delete a rule |
 | `GET` | `/api/rules/{rule_id}` | One rule, raw and resolved |
+| `PUT` | `/api/rules/{rule_id}` | Replace a rule |
 | `GET` | `/api/stats` | Job counts and timings |
 | `GET` | `/api/stats/daily` | The daily rollup of finished jobs |
 | `GET` | `/api/version` | The running version |
@@ -51,7 +65,7 @@ What each route needs (see [Authentication](#authentication)): the least role, f
 | the key only | `GET /metrics` (never a session) |
 | viewer | every `GET` under `/api` below not named otherwise, `POST /api/rules/validate`, `GET /api/me`, and the dashboard pages |
 | operator | `POST /api/execute`, `DELETE /api/jobs/{job_id}`, and starting a job from the Jobs page |
-| editor | `PUT /api/rules/source` |
+| editor | every write to the ruleset: `POST /api/rules/import`, `POST /api/rules`, `PUT`/`DELETE /api/rules/{rule_id}`, `POST /api/rules/reorder`, `POST /api/refs`, `PUT`/`DELETE /api/refs/{kind}/{name}`, `POST /api/refs/{kind}/{name}/rename`, `POST /api/refactor/extract` and `/inline` (previews too), `POST /api/rules/revisions/{revision}/restore` |
 | admin | `GET /api/config/source` (the redacted `config.yaml`), `GET /api/audit` |
 
 ### Probes
@@ -214,7 +228,7 @@ The contexts rules and the schedule refer to, each with its `source`: a list of 
 
 ### GET /api/rules and GET /api/rules/{rule_id}
 
-The ruleset from the state database, in execution order, with its `revision` (also the `ETag` header, the value a write will send as `If-Match`). Each rule has `id`, `position`, `enabled`, `raw` (as stored, `$ref`s and `${vars}` unexpanded) and `resolved` (expanded; `null` with `resolve_error` when it does not resolve). `GET /api/rules/{rule_id}` returns `{revision, rule}` or 404. The fixed paths under `/api/rules/` (`source`, `catalog`, `history`, `validate`) are served first, so a rule with one of those ids cannot be fetched by id; an id holding `/` cannot either.
+The ruleset from the state database, in execution order, with its `revision` (also the `ETag` header, the value a write will send as `If-Match`). Each rule has `id`, `position`, `enabled`, `raw` (as stored, `$ref`s and `${vars}` unexpanded) and `resolved` (expanded; `null` with `resolve_error` when it does not resolve). `GET /api/rules/{rule_id}` returns `{revision, rule}` or 404. The fixed paths under `/api/rules/` (`source`, `catalog`, `history`, `validate`, `export`, `import`, `revisions`, `reorder`) are served first, so a rule with one of those ids cannot be fetched by id; an id holding `/` cannot either. `POST /api/rules` refuses both.
 
 ### GET /api/refs and GET /api/refs/{kind}/{name}
 
@@ -259,13 +273,47 @@ The dashboard's rules editor (`/rules/edit`) is a static page; everything it sho
 |-----------------|--------------|
 | `GET /api/rules/source` | The rules as YAML text, exported from the state database: `{content, etag, modified_at, size, path, editable, readonly_reason}`, with an `ETag` header. The ETag is the ruleset's revision number (`"0"` before the first), `path` the state database |
 | `POST /api/rules/validate` | Validate a candidate without saving it. Body `{"content": "<yaml>"}`; returns `{valid, issues, counts, summary}`, each issue with its severity, message, path and line/column |
-| `PUT /api/rules/source` | **Deprecated** (the Studio's structured edits replace it). Replace every rule and ref with the YAML text, as one new revision. Body `{"content": "<yaml>"}` plus an `If-Match` header (or `"etag"` in the body) holding the ETag the edit started from. `200` saved or unchanged; `400` no content; `403` saving is turned off (`server.editor_enabled: false`) or the state database isn't writable; `412` the rules changed since that ETag (the response carries the current version); `422` validation found errors, or a value the database can't hold; `428` no ETag sent; `503` the state database is busy (another write holds it): try again. The reply's ETag is the revision this save made, even if another save lands right after. Unchanged means the text parses to the rules already stored: no revision is added. Comments are kept only in the revision's own text, not in the next export |
+| `POST /api/rules/import` | Replace every rule, ref and var with the YAML text, as one new revision (the editor's save). Body `{"content": "<yaml>"}` plus an `If-Match` header (or `"etag"` in the body) holding the ETag the edit started from. A text **without a `schedule` key leaves the schedule as it is**; `schedule: []` clears it. `200` saved or unchanged, with `{saved, revision, etag, modified_at, size, validation}`; `400` no content; `403` saving is turned off (`server.editor_enabled: false`) or the state database isn't writable; `412` the rules changed since that ETag (the response carries the current version as `current` and its `revision`); `422` validation found errors, or a value the database can't hold; `428` no ETag sent; `503` the state database is busy (another write holds it): try again. The reply's ETag is the revision this save made, even if another save lands right after. Unchanged means the text parses to the rules already stored: no revision is added. Comments are kept only in the revision's own text, not in the next export. Audited as `rules.import`. It replaced `PUT /api/rules/source`, which is **removed** (`405`) |
+| `GET /api/rules/export` | The ruleset as `rules.yml` YAML (`application/yaml`, the `ETag` its revision): what `qbt-rules rules export` writes, schedule included, and what the import takes back |
 | `GET /api/rules/history` | The earlier revisions, newest first: `{versions: [{id, saved_at, size}]}`, `id` the revision number |
-| `GET /api/rules/history/<id>` | One revision's text: what it was saved or imported from, else its export (restore it by saving it); `404` if there's no such revision (any id that isn't a revision number, however long) |
+| `GET /api/rules/history/<id>` | One revision's text: what it was saved or imported from, else its export (restore it with `POST /api/rules/revisions/{revision}/restore`); `404` if there's no such revision (any id that isn't a revision number, however long) |
 | `GET /api/rules/catalog` | The fields, operators and action types the engine supports (the editor's autocomplete), plus the contexts `config.yaml`'s schedule fires |
 | `GET /api/config/source` | `config.yaml` as text, read-only, with credentials masked |
 
 They answer `503` when the server was started without a config to edit.
+
+### Studio write endpoints
+
+Structured edits of the ruleset in the state database (record 0011), for the Studio and scripts. Every one:
+
+- needs the **editor** role, and refuses (`403`) while `server.editor_enabled` is `false`;
+- takes `If-Match: "<revision>"`, the revision you read (`GET /api/rules` and the others give it, and the `ETag` header): `428` without one; `412` when the ruleset has moved on since, with the current `revision` in the body (`{"error", "message", "revision"}`): read again and retry;
+- builds the whole new ruleset, validates it as a save is validated, and refuses (`422`, with `validation`, the validator's issues) anything that would not load or would misfire: a `$ref` left dangling, an unknown action, a reorder that misses a rule;
+- stores it as **one revision** in one transaction with its audit entry (`rules.*` or `refs.*`, with the new `revision`), and answers `{revision, changed, ...}` with the `ETag` header. A write that changes nothing (`changed: false`) adds neither;
+- applies to the next job and the scheduler's next tick, with no restart.
+
+A body that is not the documented JSON is `400`; `409` is an id or name already taken; `404` a rule, ref or revision that does not exist.
+
+| Method and path | Body | What it does |
+|-----------------|------|--------------|
+| `POST /api/rules` | `{rule, position?}` | Add a rule (its `id` and other keys as stored) at `position`, default the end. `201` with `{revision, changed, rule}`. Audited `rules.create` |
+| `PUT /api/rules/{rule_id}` | `{rule}` | Replace a rule in its place; a body `id` must be the path's. `{revision, changed, rule}`. `rules.replace` |
+| `DELETE /api/rules/{rule_id}` | | `{revision, changed, deleted}`. `rules.delete` |
+| `POST /api/rules/reorder` | `{order: [ids]}` | Every rule id once, in the new order. `rules.reorder` |
+| `POST /api/refs` | `{kind, name, body}` | Add a ref: `kind` is `conditions`, `actions`, `vars` or `meta`. `201` with `{revision, changed, ref}`. `refs.create` |
+| `PUT /api/refs/{kind}/{name}` | `{body}` | Replace its body. `refs.replace` |
+| `DELETE /api/refs/{kind}/{name}` | | Refused (`422`) while anything uses it. `refs.delete` |
+| `POST /api/refs/{kind}/{name}/rename` | `{name}` | A condition or action block: every `$ref` to it rewritten; a var: every `${vars.name}`, whole or inside a string, and the instances' overrides; its `meta` follows. `{revision, changed, ref, changed_rules, changed_refs}`. `refs.rename` |
+| `POST /api/refactor/extract` | `{rule, path, name, replace_copies?, dry_run?}` | The block at `path` in the rule (as `GET /api/analysis/refs` writes it: `conditions.all[0]`, `actions`, `actions[1:3]` for a run of actions) becomes the ref `<kind>.<name>` and a `$ref` to it; `replace_copies` replaces every identical block in a rule too. `refs.extract` |
+| `POST /api/refactor/inline` | `{kind, name, keep?, dry_run?}` | Every `$ref` to the block becomes a copy of it (an action list spliced in); the ref goes unless `keep`. `refs.inline` |
+| `POST /api/rules/revisions/{revision}/restore` | | That revision's ruleset, schedule included, as a new revision. `rules.restore` |
+
+Extract and inline answer `{revision, changed, dry_run, ref: {kind, name, body}, changes: [{rule, before, after}], changed_refs}`. With `"dry_run": true` they are a **preview**: validated the same way (`422` if the result would be refused), nothing written or audited, and no `If-Match` needed (one sent is still checked).
+
+The revisions are read with:
+
+- `GET /api/rules/revisions`: `{total, limit, offset, revisions: [{revision, created_at, actor, source}]}`, newest first; `?limit=` (default 50, at most 200) and `?offset=`. `source` is `import`, `api`, `restore`, `cli` or `test`.
+- `GET /api/rules/revisions/{revision}`: the entry plus `previous` (the revision before it, `0` for none), `ruleset` (its snapshot), `content` (the text it was imported from, else its export) and `diff` (a unified diff of the exports, from `previous` to it); `404` for no such revision.
 
 There are no backup routes yet: record 0011's `POST /api/backup` and `POST /api/backup/restore` will be admin-only. Until then, back up and restore with the CLI's [`qbt-rules backup`](CLI-Reference) commands.
 
@@ -287,7 +335,7 @@ The audit log, newest first: every sign-in, failed sign-in, sign-in refused for 
 {"entries": [{"action": "http.write", "actor": "<sub>", "created_at": "2026-12-24T10:00:00+00:00", "detail": {"role": "operator", "status": 202}, "id": 7, "target": "POST /api/execute"}], "limit": 50, "offset": 0, "total": 7}
 ```
 
-`actor` is the OIDC `sub`, `api-key:api-key` (the key on the request), `api-key:key` (a key-form sign-in) or `anonymous`. `action` is `auth.login`, `auth.login_failed`, `auth.login_denied`, `auth.logout`, `auth.denied` (`detail.needs` the role it needed), `http.write` (`detail.status` the answer), or a command's (`backup.restore`). `target` is the method and route. No entry holds a key, token, code or secret. `503` on a server without a state database.
+`actor` is the OIDC `sub`, `api-key:api-key` (the key on the request), `api-key:key` (a key-form sign-in) or `anonymous`. `action` is `auth.login`, `auth.login_failed`, `auth.login_denied`, `auth.logout`, `auth.denied` (`detail.needs` the role it needed), `http.write` (`detail.status` the answer), a ruleset write's (`rules.import`, `rules.create`, `rules.replace`, `rules.delete`, `rules.reorder`, `rules.restore`, `refs.create`, `refs.replace`, `refs.delete`, `refs.rename`, `refs.extract`, `refs.inline`: `detail.revision` the revision it made, written in the same transaction; a refused one leaves none), or a command's (`backup.restore`). `target` is the method and route. No entry holds a key, token, code or secret. `503` on a server without a state database.
 
 ## Authentication
 

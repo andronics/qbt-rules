@@ -318,6 +318,25 @@ def test_rules_export_and_import_round_trip_vars_and_schedule(
     assert db.load() == exported
 
 
+def test_rules_import_without_a_schedule_key_keeps_the_schedule(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Record 0011: only an explicit empty schedule clears it"""
+    monkeypatch.setenv("QBT_RULES_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("QBT_RULES_CONFIG", str(tmp_path / "config.yaml"))
+    source = tmp_path / "in.yml"
+    source.write_text(RULES + "schedule:\n  - {cron: '0 3 * * *', context: nightly}\n", "utf-8")
+    assert runner.invoke(app, ["rules", "import", str(source)]).exit_code == 0
+    db = StateDB(tmp_path / "state.db")
+    source.write_text(RULES, "utf-8")
+    assert runner.invoke(app, ["rules", "import", str(source)]).exit_code == 0
+    assert db.load()["schedule"] == SCHEDULE[1:]
+    assert db.revision_text(db.revision()) is None  # the file no longer holds what is stored
+    source.write_text(RULES + "schedule: []\n", "utf-8")
+    assert runner.invoke(app, ["rules", "import", str(source)]).exit_code == 0
+    assert "schedule" not in db.load()
+
+
 def test_config_command_shows_the_databases_schedule(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

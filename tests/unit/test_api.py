@@ -221,6 +221,15 @@ def test_openapi_documents_the_routes(settings: Config) -> None:
         "/api/refs/{kind}/{name}",
         "/api/analysis/refs",
         "/api/rules/source",
+        "/api/rules/import",
+        "/api/rules/export",
+        "/api/rules/reorder",
+        "/api/rules/revisions",
+        "/api/rules/revisions/{revision}",
+        "/api/rules/revisions/{revision}/restore",
+        "/api/refs/{kind}/{name}/rename",
+        "/api/refactor/extract",
+        "/api/refactor/inline",
         "/api/rules/validate",
         "/api/rules/history",
         "/api/rules/history/{version_id}",
@@ -236,10 +245,21 @@ def test_openapi_documents_the_routes(settings: Config) -> None:
             if path == "/metrics":  # Prometheus text, not JSON
                 assert set(success["content"]) == {metrics.CONTENT_TYPE}
                 continue
+            if path == "/api/rules/export":  # YAML text
+                assert set(success["content"]) == {"application/yaml"}
+                continue
             assert success["content"]["application/json"]["schema"]
-    put = paths["/api/rules/source"]["put"]
-    assert "requestBody" in put
-    assert {"412", "422", "428"} <= set(put["responses"])
+    assert set(paths["/api/rules/source"]) == {"get"}  # PUT was removed (record 0011)
+    for path, method in [
+        ("/api/rules/import", "post"),
+        ("/api/rules", "post"),
+        ("/api/rules/{rule_id}", "put"),
+        ("/api/refs/{kind}/{name}", "put"),
+        ("/api/refactor/extract", "post"),
+    ]:
+        op = paths[path][method]
+        assert "requestBody" in op, path
+        assert {"412", "422", "428"} <= set(op["responses"]), path
 
 
 # -- Error names: an explicit table, not Python 3.13's HTTPStatus phrases ------------------------
@@ -290,7 +310,7 @@ def test_the_goldens_agree() -> None:
     for backend in ("sqlite", "redis"):
         for case, status in (
             ("rules_validate_413_oversized", 413),
-            ("rules_save_422_invalid", 422),
+            ("rules_import_422_invalid", 422),
         ):
             golden = json.loads((goldens / backend / f"{case}.json").read_text())
             assert golden["status"] == status

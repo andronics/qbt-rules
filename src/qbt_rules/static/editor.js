@@ -5,7 +5,8 @@
  * the text editor; everything else is this file. The server is the source
  * of truth for what's valid -- every edit is posted to /api/rules/validate
  * (debounced) and the issues it returns are drawn as gutter annotations,
- * squiggles, the Problems list and the outline. Saving PUTs the whole file
+ * squiggles, the Problems list and the outline. Saving POSTs the whole file
+ * to /api/rules/import
  * with If-Match set to the ETag it was loaded with, so a save can never
  * silently overwrite a change made elsewhere (412 -> conflict dialog).
  *
@@ -677,8 +678,9 @@
     var content = rulesSession.getValue();
     state.saving = true;
     updateState();
-    return api(CFG.urls.source, {
-      method: 'PUT',
+    // POST /api/rules/import replaced PUT /api/rules/source (record 0011): the same reply
+    return api(CFG.urls.import, {
+      method: 'POST',
       body: { content: content },
       headers: { 'If-Match': '"' + etag + '"' }
     }).then(function (r) {

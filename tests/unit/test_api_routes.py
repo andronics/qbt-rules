@@ -530,8 +530,8 @@ class TestEditor:
         return match.group(1)
 
     def put(self, client: TestClient, content: str, etag: str, **headers: str) -> httpx2.Response:
-        return client.put(
-            "/api/rules/source",
+        return client.post(
+            "/api/rules/import",
             json={"content": content},
             headers={**headers, "If-Match": f'"{etag}"'},
         )
@@ -631,12 +631,12 @@ class TestEditor:
         assert _json(response)["saved"] is False
 
     def test_no_if_match_is_428(self, client: TestClient) -> None:
-        response = client.put("/api/rules/source", json={"content": self.RULES}, headers=KEY)
+        response = client.post("/api/rules/import", json={"content": self.RULES}, headers=KEY)
         assert response.status_code == 428
 
     def test_etag_in_the_body(self, client: TestClient) -> None:
-        response = client.put(
-            "/api/rules/source",
+        response = client.post(
+            "/api/rules/import",
             json={"content": self.RULES + "\n", "etag": self.etag(client)},
             headers=KEY,
         )
@@ -720,7 +720,7 @@ class TestEditor:
         bare = _client(settings, queue, StubWorker())
         for method, path in (
             ("GET", "/api/rules/source"),
-            ("PUT", "/api/rules/source"),
+            ("POST", "/api/rules/import"),
             ("GET", "/api/rules/history"),
             ("GET", "/api/rules/history/x"),
             ("GET", "/api/config/source"),

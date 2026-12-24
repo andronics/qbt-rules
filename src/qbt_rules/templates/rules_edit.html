@@ -309,6 +309,7 @@
     csrfToken: {{ csrf_token()|tojson }},
     urls: {
       source: {{ href('rules_source')|tojson }},
+      import: {{ href('rules_import')|tojson }},
       validate: {{ href('rules_validate')|tojson }},
       history: {{ href('rules_history')|tojson }},
       catalog: {{ href('rules_catalog')|tojson }},

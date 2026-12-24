@@ -1,7 +1,7 @@
 {
-  "case": "rules_save_503_no_config",
-  "backend": "redis",
-  "request": "PUT /api/rules/source",
+  "case": "rules_import_503_no_config",
+  "backend": "sqlite",
+  "request": "POST /api/rules/import",
   "status": 503,
   "content_type": "application/json",
   "headers": {},

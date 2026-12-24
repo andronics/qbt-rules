@@ -330,6 +330,9 @@ Viewer = _role("viewer")
 ViewerPost = _role("viewer", audited=False)
 Operator = _role("operator")
 Editor = _role("editor")
+# The Studio's ruleset writes (api_edit.py, the import): each writes its own audit entry in the
+# transaction that makes the revision, so AuditWrites leaves them out
+EditorWrite = _role("editor", audited=False)
 Admin = _role("admin")
 
 
@@ -686,6 +689,10 @@ def create_app(config: Config, services: Services | None = None) -> FastAPI:
     from qbt_rules.api_rules import router as rules_router
 
     app.include_router(rules_router)
+    # Also before the studio router: GET /api/rules/export and /revisions beat {rule_id}
+    from qbt_rules.api_edit import router as edit_router
+
+    app.include_router(edit_router)
     # After the rules router: its fixed paths (/api/rules/source, ...) must win over {rule_id}
     from qbt_rules.api_studio import router as studio_router
 

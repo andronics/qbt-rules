@@ -583,6 +583,7 @@ class TestEditorRoutes:
         base = "http://testserver/rules/edit"
         expected = {
             "source": "/api/rules/source",
+            "import": "/api/rules/import",
             "validate": "/api/rules/validate",
             "history": "/api/rules/history",
             "catalog": "/api/rules/catalog",

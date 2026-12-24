@@ -38,12 +38,22 @@ from tests.unit.test_api_routes import queue as queue
 
 RULES = """\
 version: 1
+refs:
+  vars:
+    floor: 1
+  conditions:
+    unused: {field: info.name, operator: "==", value: u}
 rules:
   - id: first
     context: weekly
     conditions: {all: [{field: info.name, operator: "==", value: x}]}
     actions: [{type: stop}]
 """
+
+NEW_RULE = {"conditions": {"all": []}, "actions": [{"type": "stop"}]}
+NEW_REF = {"kind": "vars", "name": "other", "body": 1}
+EXTRACT = {"rule": "first", "path": "conditions.all[0]", "name": "named"}
+INLINE = {"kind": "conditions", "name": "unused", "keep": True}
 
 OIDC_ENV = {
     "QBT_RULES_OIDC_ISSUER": ISSUER,
@@ -135,7 +145,26 @@ ROUTES: list[tuple[str, str, str, dict[str, Any]]] = [
     ("GET", "/api/rules/history", "viewer", {}),
     ("GET", "/api/rules/catalog", "viewer", {}),
     ("POST", "/api/rules/validate", "viewer", {"json": {"content": RULES}}),
-    ("PUT", "/api/rules/source", "editor", {"json": {"content": RULES + "\n"}, "if_match": True}),
+    ("POST", "/api/rules/import", "editor", {"json": {"content": RULES + "\n"}, "if_match": True}),
+    ("GET", "/api/rules/export", "viewer", {}),
+    ("GET", "/api/rules/revisions", "viewer", {}),
+    ("GET", "/api/rules/revisions/1", "viewer", {}),
+    ("POST", "/api/rules/revisions/1/restore", "editor", {"if_match": True}),
+    (
+        "POST",
+        "/api/rules",
+        "editor",
+        {"json": {"rule": {"id": "new", **NEW_RULE}}, "if_match": True},
+    ),
+    ("PUT", "/api/rules/first", "editor", {"json": {"rule": NEW_RULE}, "if_match": True}),
+    ("DELETE", "/api/rules/first", "editor", {"if_match": True}),
+    ("POST", "/api/rules/reorder", "editor", {"json": {"order": ["first"]}, "if_match": True}),
+    ("POST", "/api/refs", "editor", {"json": NEW_REF, "if_match": True}),
+    ("PUT", "/api/refs/vars/floor", "editor", {"json": {"body": 2}, "if_match": True}),
+    ("DELETE", "/api/refs/vars/floor", "editor", {"if_match": True}),
+    ("POST", "/api/refs/vars/floor/rename", "editor", {"json": {"name": "f"}, "if_match": True}),
+    ("POST", "/api/refactor/extract", "editor", {"json": EXTRACT, "if_match": True}),
+    ("POST", "/api/refactor/inline", "editor", {"json": INLINE, "if_match": True}),
     ("GET", "/api/config/source", "admin", {}),
     ("GET", "/api/audit", "admin", {}),
     ("GET", "/", "viewer", {"page": True}),
@@ -542,15 +571,16 @@ def test_sign_in_denial_write_and_sign_out_are_audited(
 
 def test_key_writes_and_failures_are_audited(client: TestClient, db: StateDB) -> None:
     etag = client.get("/api/rules/source", headers=KEY).headers["ETag"]
-    client.put(
-        "/api/rules/source", json={"content": RULES + "\n"}, headers={**KEY, "If-Match": etag}
+    client.post("/api/execute", headers=KEY)
+    client.post(
+        "/api/rules/import", json={"content": RULES + "\n"}, headers={**KEY, "If-Match": etag}
     )
     client.get("/api/jobs", headers={"X-API-Key": "wrong-guess"})
     key_form(client, "another-wrong-guess")
     key_form(client)
     actions = [(e["actor"], e["action"], e["target"]) for e in _audit(db)]
     assert actions == [
-        ("api-key:api-key", "http.write", "PUT /api/rules/source"),
+        ("api-key:api-key", "http.write", "POST /api/execute"),
         ("anonymous", "auth.login_failed", "GET /api/jobs"),
         ("anonymous", "auth.login_failed", "POST /login"),
         ("api-key:key", "auth.login", "POST /login"),
@@ -558,11 +588,9 @@ def test_key_writes_and_failures_are_audited(client: TestClient, db: StateDB) ->
 
 
 def test_a_failed_write_is_audited_with_its_status(client: TestClient, db: StateDB) -> None:
-    client.put(
-        "/api/rules/source", json={"content": "rules: [\n"}, headers={**KEY, "If-Match": '"1"'}
-    )
+    client.post("/api/execute?dry_run=maybe", headers=KEY)
     (entry,) = _audit(db)
-    assert entry["detail"] == {"role": "admin", "status": 422}
+    assert entry["detail"] == {"role": "admin", "status": 400}
 
 
 def test_reads_and_validate_are_not_audited(client: TestClient, db: StateDB) -> None:
