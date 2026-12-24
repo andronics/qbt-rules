@@ -11,6 +11,16 @@ v0.4.0 architecture notes that were in `PLAN.md` are in the git history.
   its own issue).
 - [ ] Annotate the legacy tests for strict mypy and empty the override in pyproject.toml (#35)
 
+- **Idea (not a decision): qbt-rules as a live log and archive of qBittorrent, rules being one component.**
+  Raised by the user 2026-12-20, outside the UI proposals. Record each torrent qBittorrent sees (events, state
+  changes, rule matches and actions) as a live log, and catalogue what is needed to regenerate a torrent
+  (info-hash, name, trackers, size, file list, tags and category, source), like a wayback machine, so good
+  torrents can be found and replayed or re-added later. Modelling more than one qBittorrent instance was
+  also mentioned (the instance-scoped overrides item under "Decided against" is related: read it first).
+  Open: what exactly is kept (metadata only vs the .torrent file), storage and retention, privacy of
+  private-tracker passkeys in announce URLs, legal exposure, how it relates to the job queue. Needs a design
+  record before any code; the year heatmap and stats in the UI proposals would read from the same history.
+
 - **Kubernetes-style `kind:`/`metadata:`/`spec:` envelope for rules.yml
   resources** — deferred, not decided against. Rationale for waiting: k8s's
   `kind` earns its keep by routing polymorphic resources through one
@@ -18,7 +28,8 @@ v0.4.0 architecture notes that were in `PLAN.md` are in the git history.
   user-declared state from system-written state. Neither applies yet --
   `rules.yml` has one resource shape (`rules:`) and no `status` subresource
   (job results live in the separate `jobs` table's `by_rule`, not written
-  back onto the rule). Revisit when qbt-ui's CRUD API becomes real: at that
+  back onto the rule). Revisit when the CRUD API (record 0011) is built: rules and refs are
+  rows in the state database now (record 0009), so the question is the JSON shape the API routes on; at that
   point `refs.conditions.<name>`/`refs.actions.<name>` (dict-keyed reusable
   blocks) and `rules:` (list of rule objects) are two structurally
   different resource shapes that a real API needs to route/validate
@@ -30,26 +41,13 @@ v0.4.0 architecture notes that were in `PLAN.md` are in the git history.
   one schema shape) once there's a concrete CRUD surface driving the
   requirements, rather than guessing at the shape in advance.
 
-- **Rules editor: what's next.** The editor (`/rules/edit`, `dev/rules-editor`)
-  edits rules.yml as a whole document -- GET/PUT `/api/rules/source` with
-  ETag/If-Match -- which is deliberately *not* the per-resource CRUD API the
-  `kind:`/`spec:` item above is waiting for: one document, one shape, no
-  routing. The trigger for revisiting that item is the next step here, a
-  structured builder (the `ui/demo-rule-builder*.html` concepts, in the git history) that edits
-  one rule or one `refs` block at a time -- that needs addressable
-  resources, and ruamel.yaml round-tripping to patch them without losing
-  comments (PyYAML stays the parser that decides meaning; ruamel reads some
-  scalars differently). Other follow-ups:
-  - config.yaml editing. Read-only today: it holds credentials (shown
-    masked), is only read at startup, and a bad save stops the server from
-    starting instead of leaving old rules running. Needs masked values
-    merged back on save, a restart-required flow, and stricter validation
-    than YAML-parses.
-  - Dry-run an unsaved buffer. The editor's Dry run runs the saved file
-    through the normal job queue; testing a candidate needs a job that
-    carries its own rules.
-  - Schema autocomplete beyond keys/fields/operators/actions (ace-linters +
-    a JSON Schema would add hover docs and structural completion).
+- **Rules editor: superseded.** Structured editing, the database (no ruamel.yaml, no comment round-trip) and
+  the new UI are design records 0008, 0009, 0011 (Approved); the `rules.yml` editor and `PUT /api/rules/source`
+  go once the Studio replaces them (0011). Items from the old list that still stand, each needing its own
+  record when picked up:
+  - config.yaml editing: replaced by the Settings screen (0009, 0015); secrets stay env or `_FILE` only.
+  - Dry-run an unsaved buffer or a model: needs a job that carries its own rules (proposal 0008's preview).
+  - Schema autocomplete beyond keys, fields, operators and actions (ace-linters and a JSON Schema).
 
 - **`start`/`stop` idempotency check on qBittorrent 5.** `engine.py`'s
   `_should_skip_idempotent()` tests for `'paused'` in the torrent's state,
