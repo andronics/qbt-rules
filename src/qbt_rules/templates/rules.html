@@ -130,7 +130,7 @@
   {% endif %}
 </div>
 
-<script>
+<script nonce="{{ csp_nonce() }}">
   // Deep-linking from Rules summary (dashboard.html) uses #rule-<index>;
   // <details> doesn't auto-open just because it's the fragment target, so
   // open it and scroll it into view explicitly.

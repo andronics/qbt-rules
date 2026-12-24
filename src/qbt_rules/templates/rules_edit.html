@@ -303,7 +303,7 @@
 {% endblock %}
 {% block scripts %}
 {% if config_available %}
-<script>
+<script nonce="{{ csp_nonce() }}">
   // Relative URLs (web.relative_url): they work under any path prefix
   window.QBT_EDITOR = {
     csrfToken: {{ csrf_token()|tojson }},
@@ -320,12 +320,12 @@
     }
   };
 </script>
-<script src="{{ static_href('vendor/ace/ace.js') }}"></script>
-<script src="{{ static_href('vendor/ace/mode-yaml.js') }}"></script>
-<script src="{{ static_href('vendor/ace/ext-language_tools.js') }}"></script>
-<script src="{{ static_href('vendor/ace/ext-searchbox.js') }}"></script>
-<script src="{{ static_href('vendor/ace/theme-tomorrow_night.js') }}"></script>
-<script src="{{ static_href('vendor/ace/theme-tomorrow.js') }}"></script>
-<script src="{{ static_href('editor.js') }}"></script>
+<script nonce="{{ csp_nonce() }}" src="{{ static_href('vendor/ace/ace.js') }}"></script>
+<script nonce="{{ csp_nonce() }}" src="{{ static_href('vendor/ace/mode-yaml.js') }}"></script>
+<script nonce="{{ csp_nonce() }}" src="{{ static_href('vendor/ace/ext-language_tools.js') }}"></script>
+<script nonce="{{ csp_nonce() }}" src="{{ static_href('vendor/ace/ext-searchbox.js') }}"></script>
+<script nonce="{{ csp_nonce() }}" src="{{ static_href('vendor/ace/theme-tomorrow_night.js') }}"></script>
+<script nonce="{{ csp_nonce() }}" src="{{ static_href('vendor/ace/theme-tomorrow.js') }}"></script>
+<script nonce="{{ csp_nonce() }}" src="{{ static_href('editor.js') }}"></script>
 {% endif %}
 {% endblock %}

@@ -79,6 +79,17 @@ Generated from the code: don't edit the table, run `uv run scripts/gen-wiki.py`.
 | `server.api_key` | `QBT_RULES_SERVER_API_KEY` | *(none)* | Key for the HTTP API and the dashboard login (`openssl rand -hex 32`). Unset, the server starts but refuses every authenticated request, and `/api/health` says so. 🔒 Secret: use the `_FILE` variant. |
 | `server.workers` | `QBT_RULES_SERVER_WORKERS` | `1` | Must be 1: the server is one process, so its worker and scheduler run once. Kept so a 0.10.x config that sets it to 1 still loads. |
 | `server.editor_enabled` | `QBT_RULES_SERVER_EDITOR_ENABLED` | `True` | Allow saving `rules.yml` from the dashboard's rules editor. `false` keeps it read-only. |
+| `oidc.issuer` | `QBT_RULES_OIDC_ISSUER` | *(none)* | The OIDC issuer URL (authentik: `https://<host>/application/o/<slug>/`). Empty: no OIDC sign-in. Discovery reads `<issuer>/.well-known/openid-configuration` at the first sign-in, never at start. |
+| `oidc.client_id` | `QBT_RULES_OIDC_CLIENT_ID` | *(none)* | The OIDC client ID qbt-rules signs in as. |
+| `oidc.client_secret` | `QBT_RULES_OIDC_CLIENT_SECRET` | *(none)* | The OIDC client secret (a confidential client). Empty: a public client, PKCE only. 🔒 Secret: use the `_FILE` variant. |
+| `oidc.scopes` | `QBT_RULES_OIDC_SCOPES` | `openid profile email groups` | The scopes asked for, space-separated; `openid` is always sent. |
+| `oidc.group_claim` | `QBT_RULES_OIDC_GROUP_CLAIM` | `groups` | The ID-token (or userinfo) claim holding the user's groups. |
+| `oidc.group_roles` | `QBT_RULES_OIDC_GROUP_ROLES` | *(empty list)* | Which group gives which role: `group=role` items (roles `viewer`, `operator`, `editor`, `admin`). The highest match wins; a user in no listed group is refused. A list: YAML, or comma-separated. |
+| `oidc.redirect_url` | `QBT_RULES_OIDC_REDIRECT_URL` | *(none)* | The callback URL registered with the provider, when the server can't work it out behind a proxy (`https://<host>/<prefix>/auth/callback`). Empty: from the request. |
+| `auth.key_login` | `QBT_RULES_AUTH_KEY_LOGIN` | `True` | Offer the API-key form on the sign-in page. Keep it on until OIDC sign-in is proven: it is the way back in when the OIDC settings are wrong. |
+| `auth.api_key_role` | `QBT_RULES_AUTH_API_KEY_ROLE` | `admin` | The role of the API key (the CLI, scripts, webhooks) and of a key-form sign-in. |
+| `auth.session_hours` | `QBT_RULES_AUTH_SESSION_HOURS` | `12` | How long an OIDC sign-in lasts, in hours. A key-form sign-in lasts 31 days. |
+| `auth.session_secret` | `QBT_RULES_AUTH_SESSION_SECRET` | *(none)* | The key that signs the session cookie. Empty: generated once into `session.key` in `state_dir` (mode 0600), outside the state database and its backups. 🔒 Secret: use the `_FILE` variant. |
 | `client.server_url` | `QBT_RULES_CLIENT_SERVER_URL` | `http://localhost:5000` | Server the CLI client submits jobs to. |
 | `client.api_key` | `QBT_RULES_CLIENT_API_KEY` | *(none)* | API key the CLI client sends. Empty: `server.api_key`, right for `docker exec` into the server's own container. 🔒 Secret: use the `_FILE` variant. |
 | `queue.backend` | `QBT_RULES_QUEUE_BACKEND` | `sqlite` | Job queue: `sqlite` or `redis`. |
@@ -118,6 +129,27 @@ A few settings need more than a line:
 - **`logging.max_bytes`**: the file is renamed to `qbt-rules.log.1` (older ones shift to `.2`, `.3`, ...) and a new one started. The server is one process, so one handler writes and rotates it.
 - **`logging.http_access`**: off (the default), no request is logged: not the probes and scrapes, nor the dashboard's, nor the CLI's own (`execute --wait` and `jobs status` poll `/api/jobs/{id}`). On, uvicorn logs every request, with each URL's `key=` value replaced by `[REDACTED]`. Until 0.11.1, off left out only the polling paths (`/healthz`, `/readyz`, `/api/health`, `/metrics`, `/static/...`).
 - **`server.workers`**: must be `1`. The server is one uvicorn process (no Gunicorn), so a 0.10.x config with a higher value is refused at startup; remove the setting.
+
+### Sign-in settings
+
+`oidc.*` and `auth.*` decide who can sign in, so they are read from the environment and the config file only, never a database or the dashboard: a bad value can't lock everyone out, and the fix is editing the variable or file and restarting. A wrong `oidc.*` value turns OIDC sign-in off (listed in `/api/health`'s `config_problems`) rather than stopping the server; the key form keeps working while `auth.key_login` is on. `oidc.group_roles` is a list of `group=role` items, comma-separated in a variable:
+
+```yaml
+oidc:
+  issuer: https://auth.example.org/application/o/qbt-rules/
+  client_id: qbt-rules
+  # client_secret: from QBT_RULES_OIDC_CLIENT_SECRET_FILE
+  group_roles:
+    - qbtr-viewer=viewer
+    - qbtr-operator=operator
+    - qbtr-editor=editor
+    - qbtr-admin=admin
+auth:
+  key_login: true      # keep until OIDC sign-in is proven
+  api_key_role: admin
+```
+
+[Security](Security#sign-in-and-roles) explains each; [Troubleshooting](Troubleshooting#setting-up-sign-in-with-authentik) sets up authentik.
 
 ### Migrating from 0.10.x
 

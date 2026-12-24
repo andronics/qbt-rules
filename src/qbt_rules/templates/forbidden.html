@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block title %}Not allowed - qbt-rules{% endblock %}
+{% block content %}
+<div class="card">
+  <h2>Not allowed</h2>
+  <p>This needs the {{ minimum }} role; you have {{ role }}. Ask an admin for a group with that role.</p>
+</div>
+{% endblock %}

@@ -47,6 +47,12 @@
       color: #fff; font-weight: 600; font-size: .85rem; cursor: pointer; font-family: inherit;
     }
     .login-card button:hover { filter: brightness(1.08); }
+    .sso {
+      display: block; text-align: center; padding: .6rem; background: var(--accent); border-radius: 7px;
+      color: #fff; font-weight: 600; font-size: .85rem; text-decoration: none; margin-bottom: 1rem;
+    }
+    .or { text-align: center; font-size: .75rem; color: var(--muted); margin-bottom: 1rem; }
+    .note { font-size: .78rem; color: var(--fg-dim); margin-bottom: 1rem; }
     .error {
       background: rgba(244,63,94,.12); border: 1px solid var(--danger); color: var(--danger);
       border-radius: 7px; padding: .5rem .65rem; font-size: .78rem; margin-bottom: 1rem;
@@ -57,15 +63,24 @@
   <div class="login-card">
     <div class="brand">qbt-rules</div>
     <div class="sub">dashboard sign-in</div>
-    {% if no_api_key %}<div class="error">No API key is configured on the server: set QBT_RULES_SERVER_API_KEY_FILE (or server.api_key) and restart.</div>
-    {% elif error %}<div class="error">{{ error }}</div>{% endif %}
+    {% if signed_out %}<div class="note">Signed out.</div>{% endif %}
+    {% if error %}<div class="error">{{ error }}</div>{% endif %}
+    {% if oidc_on %}
+    <a class="sso" href="{{ href('login_oidc', query={'next': next}) }}">Sign in with your identity provider</a>
+    {% endif %}
+    {% if key_login %}
+    {% if oidc_on %}<div class="or">or with the API key</div>{% endif %}
+    {% if no_api_key %}<div class="error">No API key is configured on the server: set QBT_RULES_SERVER_API_KEY_FILE (or server.api_key) and restart.</div>{% endif %}
     <form method="post" action="{{ href('login') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="next" value="{{ next }}">
       <label for="key">API key</label>
-      <input type="password" id="key" name="key" required autofocus>
+      <input type="password" id="key" name="key" required{% if not oidc_on %} autofocus{% endif %}>
       <button type="submit">Continue</button>
     </form>
+    {% elif not oidc_on %}
+    <div class="error">No sign-in method is configured: set the oidc.* settings, or auth.key_login true, and restart.</div>
+    {% endif %}
   </div>
 </body>
 </html>

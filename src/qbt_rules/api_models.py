@@ -276,3 +276,38 @@ class RefAnalysis(BaseModel):
     inline_copies: list[dict[str, Any]]
     repeated_blocks: list[dict[str, Any]]
     order_check: list[dict[str, Any]]
+
+
+RoleName = Literal["viewer", "operator", "editor", "admin"]
+
+
+class Me(BaseModel):
+    """Who is asking (record 0011): the shell shows it and hides what the role can't do."""
+
+    sub: str = Field(description="The provider's subject, or `api-key`")
+    name: str
+    role: RoleName
+    via: Literal["oidc", "key", "api-key"] = Field(
+        description="An OIDC sign-in, a key-form sign-in, or the API key on the request"
+    )
+    csrf: str | None = Field(description="The session's token for X-CSRF-Token; null for a key")
+
+
+class AuditEntry(BaseModel):
+    id: int
+    created_at: datetime
+    actor: str = Field(description="The OIDC `sub`, or `api-key:<via>`, or `anonymous`")
+    action: str = Field(
+        examples=["auth.login"],
+        description="auth.login, auth.login_failed, auth.login_denied, auth.logout, "
+        "auth.denied, http.write, or a command's (backup.restore, ...)",
+    )
+    target: str | None = Field(examples=["POST /api/execute"])
+    detail: dict[str, Any] | None = Field(description="The role, the status, the reason")
+
+
+class AuditList(BaseModel):
+    total: int
+    limit: int
+    offset: int
+    entries: list[AuditEntry]

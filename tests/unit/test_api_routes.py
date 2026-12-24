@@ -148,16 +148,17 @@ class TestAuth:
     def test_compared_in_constant_time(
         self, client: TestClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        calls: list[tuple[str, str]] = []
+        calls: list[tuple[bytes, bytes]] = []
         real = secrets.compare_digest
 
-        def spy(a: str, b: str) -> bool:
+        def spy(a: bytes, b: bytes) -> bool:
             calls.append((a, b))
             return real(a, b)
 
         monkeypatch.setattr(secrets, "compare_digest", spy)
         client.get("/api/jobs?key=guess")
-        assert calls == [("guess", API_KEY)]
+        # As bytes: a key with non-ASCII characters is a 401, not compare_digest's TypeError
+        assert calls == [(b"guess", API_KEY.encode())]
 
     def test_no_configured_key_is_503(
         self, tmp_path: Path, queue: MagicMock, worker: StubWorker
@@ -736,13 +737,16 @@ class TestEditor:
         assert client.get("/api/rules/source").status_code == 200
         assert client.get("/api/jobs/job-1").status_code == 200
 
-    def test_a_session_reads_jobs_and_stats_but_cancels_and_scrapes_only_with_the_key(
+    def test_a_session_reads_jobs_and_stats_and_cancels_with_the_csrf_token(
         self, client: TestClient
     ) -> None:
-        self.login(client)
+        # Record 0010: cancel needs the operator role, which a key-form session (admin) has
+        token = self.login(client)
         assert client.get("/api/jobs").status_code == 200
         assert client.get("/api/stats").status_code == 200
-        assert client.delete("/api/jobs/job-1").status_code == 401
+        assert client.delete("/api/jobs/job-1").status_code == 403  # no X-CSRF-Token
+        response = client.delete("/api/jobs/job-1", headers={"X-CSRF-Token": token})
+        assert response.status_code not in (401, 403)
 
     def test_session_write_needs_the_csrf_token(self, client: TestClient, config_dir: Path) -> None:
         self.login(client)

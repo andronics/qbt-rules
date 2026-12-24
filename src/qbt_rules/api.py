@@ -29,10 +29,9 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from typing import Any, Protocol
 
-from fastapi import APIRouter, Depends, FastAPI, Query, Request, Security
+from fastapi import APIRouter, Depends, FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from fastapi.security import APIKeyHeader, APIKeyQuery
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -54,7 +53,6 @@ MAX_REQUEST_BYTES = 2 * 1024 * 1024
 MAX_JOBS_LIMIT = 100
 # Accepted spellings for boolean query parameters (parse_bool's true set plus opposites)
 BOOL_VALUES = frozenset({"true", "false", "1", "0", "yes", "no", "on", "off"})
-SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 # More jobs than this in "processing" at once makes /api/health unhealthy
 STUCK_PROCESSING_JOBS = 5
 
@@ -317,73 +315,29 @@ def _integrations(config: Config) -> dict[str, Any]:
 
 # -- Auth ----------------------------------------------------------------------------------------
 
-_query_key = APIKeyQuery(
-    name="key", auto_error=False, description="The API key (or send X-API-Key instead)"
-)
-_header_key = APIKeyHeader(name="X-API-Key", auto_error=False, description="The API key")
+# Every authenticated route takes auth.require_role(minimum) (record 0010). These name the roles
+# of record 0011 for the routes here and in api_rules.py and api_studio.py.
 
 
-def _api_key(request: Request) -> str:
-    key: str = request.app.state.api_key
-    return key
+def _role(minimum: str, audited: bool = True) -> list[Any]:
+    from qbt_rules.auth import require_role
+
+    return [Depends(require_role(minimum, audited=audited))]
 
 
-def _key_matches(request: Request, key: str | None) -> bool:
-    import secrets
-
-    configured = _api_key(request)
-    return bool(key and configured and secrets.compare_digest(key, configured))
-
-
-def require_api_key(
-    request: Request,
-    query_key: str | None = Security(_query_key),
-    header_key: str | None = Security(_header_key),
-) -> None:
-    """The API key, as ``?key=`` or ``X-API-Key``: 401 without it, 503 with none configured."""
-    if not _api_key(request):
-        raise ApiError(503, NO_API_KEY_MESSAGE)
-    if not _key_matches(request, query_key or header_key):
-        raise ApiError(401, "Invalid or missing API key")
-
-
-def require_api_key_or_session(
-    request: Request,
-    query_key: str | None = Security(_query_key),
-    header_key: str | None = Security(_header_key),
-) -> None:
-    """The API key, or the dashboard's login session (sessions.py).
-
-    A session is a cookie the browser attaches by itself, so a POST, PUT or DELETE riding
-    on one must also carry the page's X-CSRF-Token header, which another site can neither
-    read nor set: 403 without it. A wrong key is a 401 even with a session.
-    """
-    if not _api_key(request):
-        raise ApiError(503, NO_API_KEY_MESSAGE)
-    key = query_key or header_key
-    if key:
-        if _key_matches(request, key):
-            return
-    elif sessions.is_logged_in(request.session):
-        if request.method in SAFE_METHODS:
-            return
-        if sessions.csrf_ok(request.session, request.headers.get("X-CSRF-Token")):
-            return
-        raise ApiError(
-            403, "Missing or invalid X-CSRF-Token header -- reload the page and try again"
-        )
-    raise ApiError(401, "Invalid or missing API key")
-
-
-KeyOnly = [Depends(require_api_key)]
-KeyOrSession = [Depends(require_api_key_or_session)]
+Viewer = _role("viewer")
+# A POST that changes nothing (validate): no audit row per keystroke of the editor
+ViewerPost = _role("viewer", audited=False)
+Operator = _role("operator")
+Editor = _role("editor")
+Admin = _role("admin")
 
 
 def error_responses(*statuses: int) -> dict[int | str, dict[str, Any]]:
     return {s: {"model": m.ErrorBody, "description": STATUS_NAMES[s]} for s in statuses}
 
 
-AUTH_ERRORS = error_responses(401, 503)
+AUTH_ERRORS = error_responses(401, 403, 503)
 
 
 def services(request: Request) -> Services:
@@ -518,6 +472,107 @@ class HttpMetrics:
                 )
 
 
+class SecurityHeaders:
+    """Headers on every response (record 0010): a Content-Security-Policy with a nonce for
+    this response's inline scripts, X-Content-Type-Options, Referrer-Policy and no framing.
+
+    Scripts: only this server's files and the inline blocks carrying the nonce (``csp_nonce``
+    in the templates); no inline event handlers. Styles may be inline: the pages' ``<style>``
+    blocks and the rules editor (Ace injects its styles at run time and ships no CSS file).
+    FastAPI's /docs and /redoc pages load Swagger UI and ReDoc from their CDN, so they get
+    their own, looser policy; they hold no data.
+    """
+
+    DOCS = ("/docs", "/redoc")
+
+    def __init__(self, app: ASGIApp, form_action: str = "'self'") -> None:
+        self.app = app
+        self.form_action = form_action
+
+    def policy(self, nonce: str) -> str:
+        return (
+            "default-src 'self'; "
+            f"script-src 'self' 'nonce-{nonce}'; "
+            "style-src 'self' 'unsafe-inline'; "
+            "img-src 'self' data:; "
+            "connect-src 'self'; "
+            "object-src 'none'; "
+            "base-uri 'none'; "
+            f"form-action {self.form_action}; "
+            "frame-ancestors 'none'"
+        )
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        import secrets
+
+        nonce = secrets.token_urlsafe(16)
+        scope[CSP_NONCE_SCOPE] = nonce
+        path = str(scope.get("path", ""))
+        root = str(scope.get("root_path", "")).rstrip("/")
+        if root and path.startswith(root):
+            path = path[len(root) :]
+        if path.startswith(self.DOCS):
+            policy = (
+                "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+                "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+                "img-src 'self' data: https://fastapi.tiangolo.com; frame-ancestors 'none'"
+            )
+        else:
+            policy = self.policy(nonce)
+        extra = [
+            (b"content-security-policy", policy.encode()),
+            (b"x-content-type-options", b"nosniff"),
+            (b"referrer-policy", b"no-referrer"),
+            (b"x-frame-options", b"DENY"),
+        ]
+
+        async def send_wrapper(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                present = {name.lower() for name, _ in message.get("headers", [])}
+                message["headers"] = list(message.get("headers", [])) + [
+                    (name, value) for name, value in extra if name not in present
+                ]
+            await send(message)
+
+        await self.app(scope, receive, send_wrapper)
+
+
+# The scope key SecurityHeaders keeps this response's nonce under (web.csp_nonce reads it)
+CSP_NONCE_SCOPE = "qbt_rules.csp_nonce"
+
+
+def _form_action(config: Config) -> str:
+    """Where forms may go: here, and the provider (POST /logout redirects to its end-session
+    endpoint after an OIDC sign-in, and browsers apply form-action to that redirect)."""
+    if not config.oidc_enabled:
+        return "'self'"
+    from urllib.parse import urlsplit
+
+    issuer = urlsplit(config.oidc_issuer)
+    return f"'self' {issuer.scheme}://{issuer.netloc}"
+
+
+def _oidc_provider(config: Config) -> Any:
+    """The OIDC provider, or None while OIDC sign-in is off. Nothing is fetched here: discovery
+    waits for the first sign-in."""
+    if not config.oidc_enabled:
+        return None
+    from qbt_rules import oidc
+
+    return oidc.Provider(
+        oidc.Settings(
+            issuer=config.oidc_issuer,
+            client_id=config.oidc_client_id,
+            client_secret=config.oidc_client_secret,
+            scopes=config.oidc_scopes,
+            group_claim=config.oidc_group_claim,
+        )
+    )
+
+
 # -- The app -------------------------------------------------------------------------------------
 
 
@@ -574,17 +629,31 @@ def create_app(config: Config, services: Services | None = None) -> FastAPI:
     if services is not None:
         attach(app, services)
 
-    # Last added runs first: the body limit, then the session, then the catch-all
+    # The cookie's signing key: its own setting or file, never derived from the API key
+    app.state.session_secret = sessions.session_secret(
+        config.session_secret.reveal(), config.state_dir
+    )
+    app.state.oidc = _oidc_provider(config)
+    from qbt_rules.auth import FailureThrottle
+
+    app.state.failure_throttle = FailureThrottle()
+
+    # Last added runs first: the security headers, the body limit, the session, the HTTP
+    # metrics, the audit of writes (which sees the catch-all's 500), then the catch-all
+    from qbt_rules.auth import AuditWrites
+
     app.add_middleware(CatchAll)
+    app.add_middleware(AuditWrites)
     app.add_middleware(HttpMetrics, recorder=recorder if metrics_on else None)
     app.add_middleware(
         SessionMiddleware,
-        secret_key=sessions.session_secret(api_key),
+        secret_key=app.state.session_secret,
         session_cookie=sessions.SESSION_COOKIE,
         max_age=sessions.SESSION_MAX_AGE,
         same_site="lax",
     )
     app.add_middleware(BodyLimit)
+    app.add_middleware(SecurityHeaders, form_action=_form_action(config))
     _register_error_handlers(app)
 
     @app.get(
@@ -613,6 +682,7 @@ def create_app(config: Config, services: Services | None = None) -> FastAPI:
         return CompatJSONResponse({"status": "ready"})
 
     app.include_router(_jobs_router())
+    app.include_router(_auth_router())
     from qbt_rules.api_rules import router as rules_router
 
     app.include_router(rules_router)
@@ -686,8 +756,8 @@ def _jobs_router() -> APIRouter:
         tags=["jobs"],
         status_code=202,
         response_model=m.Job,
-        dependencies=KeyOrSession,
-        responses={**error_responses(400, 403), **AUTH_ERRORS},
+        dependencies=Operator,
+        responses={**error_responses(400), **AUTH_ERRORS},
     )
     def execute(
         request: Request,
@@ -718,7 +788,7 @@ def _jobs_router() -> APIRouter:
         summary="List jobs, newest first",
         tags=["jobs"],
         response_model=m.JobList,
-        dependencies=KeyOrSession,
+        dependencies=Viewer,
         responses={**error_responses(400), **AUTH_ERRORS},
     )
     def list_jobs(
@@ -743,7 +813,7 @@ def _jobs_router() -> APIRouter:
         summary="One job",
         tags=["jobs"],
         response_model=m.Job,
-        dependencies=KeyOrSession,
+        dependencies=Viewer,
         responses={**error_responses(404), **AUTH_ERRORS},
     )
     def get_job(request: Request, job_id: str) -> CompatJSONResponse:
@@ -757,7 +827,7 @@ def _jobs_router() -> APIRouter:
         summary="Cancel a pending job",
         tags=["jobs"],
         response_model=m.CancelledJob,
-        dependencies=KeyOnly,
+        dependencies=Operator,
         responses={**error_responses(400, 404, 500), **AUTH_ERRORS},
     )
     def cancel_job(request: Request, job_id: str) -> CompatJSONResponse:
@@ -828,7 +898,7 @@ def _jobs_router() -> APIRouter:
         summary="Job counts and timings",
         tags=["jobs"],
         response_model=m.Stats,
-        dependencies=KeyOrSession,
+        dependencies=Viewer,
         responses=AUTH_ERRORS,
     )
     def stats(request: Request) -> CompatJSONResponse:
@@ -867,6 +937,65 @@ def _jobs_router() -> APIRouter:
                 "api_version": "1.0",
                 "python_version": sys.version.split()[0],
             }
+        )
+
+    return router
+
+
+# -- Who am I, and the audit log -----------------------------------------------------------------
+
+MAX_AUDIT_LIMIT = 200
+
+
+def _auth_router() -> APIRouter:
+    from qbt_rules import auth
+
+    router = APIRouter(tags=["auth"])
+
+    @router.get(
+        "/api/me",
+        summary="Who is asking: sub, name, role and the session's CSRF token",
+        response_model=m.Me,
+        dependencies=Viewer,
+        responses=AUTH_ERRORS,
+    )
+    def me(request: Request) -> CompatJSONResponse:
+        """Any signed-in user or the API key. `csrf` is null for the API key, which needs none."""
+        who = auth.current(request)
+        assert who is not None  # noqa: S101  require_role set it
+        csrf = sessions.csrf_token(request.session) if who.via != "api-key" else None
+        return CompatJSONResponse(
+            {"sub": who.sub, "name": who.name, "role": who.role, "via": who.via, "csrf": csrf},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @router.get(
+        "/api/audit",
+        summary="The audit log, newest first",
+        response_model=m.AuditList,
+        dependencies=Admin,
+        responses={**error_responses(503), **AUTH_ERRORS},
+    )
+    def audit_log(
+        request: Request,
+        limit: int = Query(50, ge=0, description=f"At most {MAX_AUDIT_LIMIT}"),
+        offset: int = Query(0, ge=0),
+    ) -> CompatJSONResponse:
+        """Sign-ins, sign-outs, refusals and every write: actor, role, route and time. Never a
+        key, token or secret."""
+        rules = services(request).rules
+        state = rules.state if rules is not None else None
+        if state is None:
+            raise ApiError(503, "The audit log is in the state database, which this server has no")
+        limit = min(limit, MAX_AUDIT_LIMIT)
+        return CompatJSONResponse(
+            {
+                "total": state.audit_count(),
+                "limit": limit,
+                "offset": offset,
+                "entries": state.audit_entries(limit=limit, offset=offset),
+            },
+            headers={"Cache-Control": "no-store"},
         )
 
     return router
