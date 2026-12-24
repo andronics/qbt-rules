@@ -62,8 +62,8 @@ PRE_RESTORE_PREFIX = "qbt-rules-pre-restore-"
 SUFFIX = ".tar.gz"
 _STAMP = "%Y%m%dT%H%M%SZ"
 # Pruning deletes only files named like this, inside backup.path; a pre-restore archive never is
-BACKUP_NAME = re.compile(r"qbt-rules-backup-\d{8}T\d{6}Z\.tar\.gz")
-PRE_RESTORE_NAME = re.compile(r"qbt-rules-pre-restore-\d{8}T\d{6}Z(-\d+)?\.tar\.gz")
+BACKUP_NAME = re.compile(r"qbt-rules-backup-\d{8}T\d{6}Z\.tar\.gz", re.ASCII)
+PRE_RESTORE_NAME = re.compile(r"qbt-rules-pre-restore-\d{8}T\d{6}Z(-\d+)?\.tar\.gz", re.ASCII)
 # Decompressed: no member (and no tar header) may grow past these
 MAX_MEMBER_BYTES = 512 * 1024 * 1024
 MAX_MANIFEST_BYTES = 1024 * 1024
@@ -270,7 +270,10 @@ def list_archives(directory: Path) -> list[ArchiveEntry]:
         if path.is_symlink() or not path.is_file():
             continue
         stamp = path.name[len(prefix) : len(prefix) + 16]
-        created = datetime.strptime(stamp, _STAMP).replace(tzinfo=UTC).isoformat()
+        try:
+            created = datetime.strptime(stamp, _STAMP).replace(tzinfo=UTC).isoformat()
+        except ValueError:
+            continue  # the shape of a name but no real time: not ours, so never pruned
         found.append(ArchiveEntry(path, kind, created, path.stat().st_size))
     return sorted(found, key=lambda e: (e.created, e.path.name))
 
@@ -332,8 +335,21 @@ class _BoundedTarInfo(tarfile.TarInfo):
         if self.type in _EXTENDED_HEADERS and self.size > _MAX_HEADER_BYTES:
             raise _Refused("an oversized tar header")
         # A private hook (typeshed has no stub for it), stable since Python 2
+        if self.type == tarfile.GNUTYPE_SPARSE:
+            # Its extension blocks are read whole before the member could be refused
+            raise _Refused("a sparse member")
         result: tarfile.TarInfo = super()._proc_member(tarfile_)  # type: ignore[misc]
         return result
+
+    # The pax forms of a sparse member (GNU 0.0, 0.1, 1.0): refused before their maps are read
+    def _proc_gnusparse_00(self, *args: object) -> None:
+        raise _Refused("a sparse member")
+
+    def _proc_gnusparse_01(self, *args: object) -> None:
+        raise _Refused("a sparse member")
+
+    def _proc_gnusparse_10(self, *args: object) -> None:
+        raise _Refused("a sparse member")
 
 
 class _CappedReader(io.RawIOBase):
@@ -421,7 +437,7 @@ def _read_members(path: Path, scratch: Path) -> tuple[bytes, str]:
 def _parse_manifest(text: bytes) -> dict[str, Any]:
     try:
         manifest = json.loads(text)
-    except ValueError:
+    except (ValueError, RecursionError):
         raise _Refused(f"{MANIFEST} is not JSON") from None
     if not isinstance(manifest, dict):
         raise _Refused(f"{MANIFEST} is not an object")
@@ -520,7 +536,14 @@ def checked_archive(
             f"{size} bytes is over the {max_bytes // (1024 * 1024)} MB limit "
             "(backup.max_upload_mb)",
         )
-    with tempfile.TemporaryDirectory(prefix=".qbt-rules-restore-", dir=workdir) as tmp:
+    try:
+        scratch_dir = tempfile.TemporaryDirectory(prefix=".qbt-rules-restore-", dir=workdir)
+    except OSError as e:
+        where = workdir or Path(tempfile.gettempdir())
+        raise BackupError(
+            f"cannot make a scratch directory in {where}: {e.strerror or e}"
+        ) from None
+    with scratch_dir as tmp:
         scratch = Path(tmp) / DATABASE
         try:
             text, digest = _read_members(path, scratch)
@@ -531,7 +554,7 @@ def checked_archive(
             version = _check_database(scratch, manifest)
         except _Refused as e:
             raise _refuse(path, str(e)) from None
-        except (tarfile.TarError, gzip.BadGzipFile, EOFError, zlib.error) as e:
+        except (tarfile.TarError, gzip.BadGzipFile, EOFError, zlib.error, RecursionError) as e:
             raise _refuse(path, f"not a readable .tar.gz ({e})") from None
         except OSError as e:
             raise _refuse(path, f"unreadable ({e.strerror or e})") from None
@@ -546,10 +569,12 @@ def checked_archive(
             ruleset = copy.load_rows()
         except sqlite3.Error as e:
             raise _refuse(path, f"its database could not be migrated ({e})") from None
-        except (ValueError, TypeError) as e:
+        except (ValueError, TypeError, RecursionError) as e:
             raise _refuse(path, f"its ruleset rows are not valid JSON objects ({e})") from None
         try:
             snapshot_json(ruleset)
+        except RecursionError:
+            raise _refuse(path, "its rules nest too deeply to load") from None
         except StateError as e:
             raise _refuse(path, f"its rules would not load: {e}") from None
         yield Checked(manifest, scratch, ruleset, counts, version)
@@ -698,7 +723,9 @@ def restore_backup(
             )
             conn.execute("COMMIT")
         except BaseException:
-            conn.execute("ROLLBACK")
+            # SQLite may already have rolled back itself (disk full): keep the real cause
+            with contextlib.suppress(sqlite3.Error):
+                conn.execute("ROLLBACK")
             raise
     except sqlite3.Error as e:
         raise BackupError(f"restore into {db.path} failed, nothing changed: {e}") from None

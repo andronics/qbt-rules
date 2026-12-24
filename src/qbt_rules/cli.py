@@ -280,7 +280,8 @@ def validate(
         except StateError as e:
             report("error", str(e))
             _fail(f"validation failed: {errors} error(s)")
-        except sqlite3.Error as e:
+        except (sqlite3.Error, ValueError, TypeError, RecursionError) as e:
+            # A damaged row (not JSON) as much as a database SQLite can't read
             report("error", f"{cfg.state_path}: {e}")
             _fail(f"validation failed: {errors} error(s)")
     try:
@@ -518,7 +519,10 @@ def backup_list(json_output: JsonOption = False, config: ConfigOption = None) ->
     from qbt_rules.backup import list_archives
 
     cfg = _load(config)
-    entries = list_archives(cfg.backup_path)
+    try:
+        entries = list_archives(cfg.backup_path)
+    except OSError as e:
+        _fail(f"cannot read {cfg.backup_path}: {e.strerror or e}", EXIT_USAGE)
     if json_output:
         cli_ui.print_json([e.to_dict() for e in entries])
         return

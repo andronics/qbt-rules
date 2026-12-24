@@ -749,3 +749,78 @@ def test_scope_all_restores_the_daily_rollup(db: StateDB, backups: Path) -> None
         )
     assert [r["day"] for r in db.daily_stats("2026-12-01", "2026-12-31")] == ["2026-12-23"]
     assert {"daily_rollup", "daily_rule_rollup"} <= set(done.tables)
+
+
+def test_a_name_that_is_not_a_real_time_is_skipped_not_fatal(db: StateDB, backups: Path) -> None:
+    fake = backups / "qbt-rules-backup-20261399T999999Z.tar.gz"
+    fake.write_bytes(b"x")
+    (backups / "qbt-rules-backup-٢٢0101T000000Z.tar.gz").write_bytes(b"x")
+    create_backup(db, backups, now=WHEN)
+    assert [e.path.name for e in list_archives(backups)] == [
+        "qbt-rules-backup-20261224T030000Z.tar.gz"
+    ]
+    prune(backups, 1)
+    assert fake.exists()
+
+
+def test_a_deeply_nested_manifest_is_refused(db: StateDB, tmp_path: Path) -> None:
+    data = db.path.read_bytes()
+    archive = _tar(
+        tmp_path / "deep.tar.gz", [("manifest.json", b"[" * 200_000), ("state.db", data)]
+    )
+    _refused(db, archive, "not JSON")
+
+
+def test_a_chain_of_pax_headers_is_refused(db: StateDB, tmp_path: Path) -> None:
+    # Each extended header is small, but tarfile recurses once per header
+    header = tarfile.TarInfo("x")
+    header.type = tarfile.XHDTYPE
+    record = b"10 a=bcde\n"
+    header.size = len(record)
+    block = header.tobuf(format=tarfile.USTAR_FORMAT) + record.ljust(512, b"\0")
+    raw = block * 5000 + b"\0" * 1024
+    archive = tmp_path / "chain.tar.gz"
+    archive.write_bytes(gzip.compress(raw))
+    _refused(db, archive, "not restorable")
+
+
+@pytest.mark.parametrize("pax", [False, True])
+def test_a_sparse_member_is_refused_before_its_map_is_read(
+    db: StateDB, tmp_path: Path, pax: bool
+) -> None:
+    archive = tmp_path / "sparse.tar.gz"
+    if pax:
+        info = tarfile.TarInfo("state.db")
+        info.pax_headers = {"GNU.sparse.major": "1", "GNU.sparse.minor": "0"}
+        info.size = 512
+        with tarfile.open(archive, "w:gz", format=tarfile.PAX_FORMAT) as tar:
+            tar.addfile(info, io.BytesIO(b"9" * 512))
+    else:
+        info = tarfile.TarInfo("state.db")
+        info.type = tarfile.GNUTYPE_SPARSE
+        info.size = 0
+        raw = info.tobuf(format=tarfile.GNU_FORMAT) + b"\0" * 1024
+        archive.write_bytes(gzip.compress(raw))
+    _refused(db, archive, "sparse member|not restorable")
+
+
+def test_no_scratch_directory_is_one_line(db: StateDB, backups: Path, tmp_path: Path) -> None:
+    archive = create_backup(db, backups)
+    missing = tmp_path / "missing"
+    with (
+        pytest.raises(BackupError, match="cannot make a scratch directory"),
+        checked_archive(archive, max_bytes=LIMIT, workdir=missing),
+    ):
+        pass
+
+
+def test_cli_list_of_an_unreadable_directory_is_exit_2(
+    cli_env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def denied(directory: Path) -> list[Any]:
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(backup, "list_archives", denied)
+    result = runner.invoke(app, ["backup", "list"])
+    assert result.exit_code == 2
+    assert "Permission denied" in result.output
