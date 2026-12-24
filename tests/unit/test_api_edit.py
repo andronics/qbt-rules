@@ -11,7 +11,7 @@ from unittest.mock import MagicMock
 import pytest
 import yaml
 from fastapi.testclient import TestClient
-from interpose.secret import Secret
+from secret import Secret
 from starlette.routing import Route
 
 from qbt_rules import analysis
