@@ -16,7 +16,7 @@ from typing import Protocol, cast
 
 import pytest
 from fastapi.testclient import TestClient
-from interpose.secret import Secret
+from secret import Secret
 
 from qbt_rules import __version__, api
 from qbt_rules.config import load_config

@@ -10,28 +10,30 @@ Every setting can come from four places, and the first one that has it wins:
 ``<NAME>`` is the dotted key in upper case, with the dots as underscores:
 ``qbittorrent.host`` is ``QBT_RULES_QBITTORRENT_HOST``.
 
-The engine (lookup order, strict coercion, ``check=``, ``Secret``) is interpose's
-(template-python decision 0003); this module holds the project's settings and its own rules.
-Its contract with the template-owned files (``cli.py``, ``scripts/gen-wiki.py``): it exports
-SETTINGS (each item has key, env, default, help, secret, is_list), CONFIG_ENV, Config (with
-``sources``), ConfigError and ``load_config(path=None, environ=None)``.
+The engine (lookup order, strict coercion, ``check=``) is the ``settings`` library's, and
+``Secret`` the ``secret`` library's (record 0015); this module holds the project's settings and
+its own rules. Its contract with the template-owned files (``cli.py``,
+``scripts/gen-wiki.py``): it exports SETTINGS (each item has key, env, default, help, secret,
+is_list), CONFIG_ENV, Config (with ``sources``), ConfigError and
+``load_config(path=None, environ=None)``.
 
-The keys are chosen so that every variable keeps the name it had before interpose
+The keys are chosen so that every variable keeps the name it had in 0.10.x
 (``QBT_RULES_<SECTION>_<FIELD>``, ``QBT_RULES_DRY_RUN``, ``QBT_RULES_RULES_FILE``): Unraid
 templates and other deployments set those.
 
-``schedule`` is interpose's typed list section (its design 0009): a list of ``{cron, context}``
-from the file, from a YAML file named by ``QBT_RULES_SCHEDULE_FILE``, or from the indexed
-``QBT_RULES_SCHEDULE_<N>_CRON`` / ``_CONTEXT`` variables (and their ``_FILE`` forms), numbered
-from 0, which replace the file's list whole. interpose's warnings (an unknown key or variable, a
-schedule variable past the end of the list) join ``Config.warnings``.
+``schedule`` is a typed list section (``Setting(..., is_list=True, fields=...)``): a list of
+``{cron, context}`` from the file, from a YAML file named by ``QBT_RULES_SCHEDULE_FILE``, or
+from the indexed ``QBT_RULES_SCHEDULE_<N>_CRON`` / ``_CONTEXT`` variables (and their ``_FILE``
+forms), numbered from 0, which replace the file's list whole. The library's warnings (an unknown
+key or variable, a schedule variable past the end of the list) join ``Config.warnings``.
 
-What interpose doesn't do, load_config adds:
+What the library doesn't do, load_config adds:
 
 - ``${VAR}`` and ``${VAR:-default}`` in the YAML file are expanded from the environment, before
-  interpose reads the file (as a Layer, so values keep their "file" source). This is qbt-rules'
-  own expansion, not interpose's: interpose's gives a variable set to "" the ``:-`` default and
-  reads ``$${`` as an escape, either of which would silently change a working config (issue 61).
+  the library reads the file (as a Layer, so values keep their "file" source). This is qbt-rules'
+  own expansion, not the library's (``expand=True``): that one gives a variable set to "" the
+  ``:-`` default and reads ``$${`` as an escape, either of which would silently change a
+  working config (issue 61).
 - ``server.host`` and ``server.port`` (key and variable) are deprecated aliases of
   ``listen.host`` and ``listen.port``, the names to use. Using one adds
   a warning to ``Config.warnings``, which the server logs at startup.
@@ -61,8 +63,8 @@ from urllib.parse import urlsplit
 
 import yaml
 from croniter import croniter
-from interpose.secret import Secret
-from interpose.settings import (
+from secret import Secret
+from settings import (
     ConfigError,
     Resolved,
     Setting,
@@ -117,7 +119,7 @@ _MOVED = (
 )
 _NO_MULTIPROC = (
     "is no longer read: qbt-rules 0.11 is one process, and its metrics live in memory "
-    "(interpose, not prometheus_client), so there is no multiprocess directory. Remove it; "
+    "(not prometheus_client), so there is no multiprocess directory. Remove it; "
     "metrics.enabled (QBT_RULES_METRICS_ENABLED) alone turns /metrics on"
 )
 # Variables that no longer apply, and what to set instead. Each is refused at startup.
@@ -186,7 +188,7 @@ def _cron(value: Value) -> None:
 
 
 def _decimal(value: Value) -> None:
-    """A positive number written as text (interpose has no float settings)."""
+    """A positive number written as text (the settings library has no float settings)."""
     try:
         number = float(str(value))
     except ValueError:
@@ -638,7 +640,7 @@ def load_config(path: Path | None = None, environ: Mapping[str, str] | None = No
             f"{listed}"
         )
 
-    # interpose reads the file (its errors name the path), and resolves from this module's copy
+    # The library reads the file (its errors name the path), and resolves from this module's copy
     # of it: ${VAR} expanded and the aliased keys moved to their canonical names.
     file_layer = SETTINGS.read_file(path, env)
     r = SETTINGS.resolve(environ=env, layers=[replace(file_layer, data=_without_aliases(data))])
@@ -784,7 +786,7 @@ def _oidc_settings(r: Resolved) -> tuple[tuple[tuple[str, str], ...], list[str]]
     return tuple(pairs), problems
 
 
-# -- what interpose doesn't do ------------------------------------------------------------------
+# -- what the settings library doesn't do -------------------------------------------------------
 
 
 def _refused_variables(env: Mapping[str, str]) -> list[str]:
@@ -819,7 +821,7 @@ def _refused_keys(data: Mapping[str, Any], path: Path) -> list[str]:
 
 
 def _effective(key: str, data: Mapping[str, Any], env: Mapping[str, str]) -> tuple[str, str]:
-    """(value, source) of a plain setting, in interpose's order, before interpose checks it.
+    """(value, source) of a plain setting, in the library's order, before it checks it.
 
     A _FILE variable that can't be read counts as unset here: resolving reports it.
     """
@@ -856,7 +858,7 @@ _PATH_SETTINGS = (
 def _refused_legacy_paths(data: Mapping[str, Any], env: Mapping[str, str]) -> list[str]:
     """Every path setting under the 0.10.x /config volume: it would silently point at nothing.
 
-    Checked here rather than with interpose's check=, which stops at the first bad value.
+    Checked here rather than with the library's check=, which stops at the first bad value.
     """
     refused = []
     for key in _PATH_SETTINGS:
@@ -895,7 +897,7 @@ def _refused_old_rules_location(
 
 
 def _read_yaml(path: Path) -> Mapping[str, Any]:
-    """The file as parsed, for this module's own rules. interpose reports anything wrong with it."""
+    """The file as parsed, for this module's own rules. The library reports anything wrong."""
     try:
         loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, yaml.YAMLError):
@@ -947,7 +949,7 @@ def _apply_variable_aliases(
 
 def _without_aliases(data: Mapping[str, Any]) -> dict[str, Any]:
     """The file's tree without the alias keys, which _apply_key_aliases has moved to their
-    canonical keys and warned about: interpose would warn about them again, as unknown."""
+    canonical keys and warned about: the library would warn about them again, as unknown."""
     out = dict(data)
     for old in ALIASES:
         section, name = old.split(".")

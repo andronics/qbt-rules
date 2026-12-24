@@ -1,6 +1,6 @@
 """The project's settings and its own rules.
 
-The engine (lookup order, coercion, ``_FILE``, YAML errors) is interpose's and tested there;
+The engine (lookup order, coercion, ``_FILE``, YAML errors) is the settings library's, tested there;
 these tests pin what is the project's: the keys and variables, the defaults, the checks, and
 what load_config adds (${VAR} expansion, aliases and their warnings, refusals, all reported at
 once, the schedule, the problems list).
@@ -11,8 +11,8 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from interpose.secret import Secret
-from interpose.settings import Setting, Settings
+from secret import Secret
+from settings import Setting, Settings
 
 from qbt_rules.config import (
     CONFIG_ENV,
@@ -368,7 +368,7 @@ def test_refusals_from_every_source_are_collected(tmp_path: Path, config_path: P
         assert re.search(pattern, message), pattern
 
 
-def test_an_unreadable_path_file_variable_is_reported_by_interpose(
+def test_an_unreadable_path_file_variable_is_reported_by_the_settings_library(
     tmp_path: Path, config_path: Path
 ) -> None:
     environ = {"QBT_RULES_STATE_DIR_FILE": str(tmp_path / "missing")}
@@ -565,7 +565,7 @@ def test_schedule_variables_replace_the_file(tmp_path: Path, config_path: Path) 
 
 
 def test_schedule_from_a_yaml_file_variable(tmp_path: Path, config_path: Path) -> None:
-    # New with interpose: QBT_RULES_SCHEDULE_FILE names a YAML list (a ConfigMap mount)
+    # New in 0.11: QBT_RULES_SCHEDULE_FILE names a YAML list (a ConfigMap mount)
     config_path.write_text("schedule:\n  - {cron: '0 0 * * *', context: file}\n", encoding="utf-8")
     listed = tmp_path / "schedule.yaml"
     listed.write_text("- {cron: '0 5 * * *', context: mounted}\n", encoding="utf-8")
@@ -574,14 +574,14 @@ def test_schedule_from_a_yaml_file_variable(tmp_path: Path, config_path: Path) -
     assert cfg.sources["schedule"] == "QBT_RULES_SCHEDULE_FILE"
 
 
-# -- issue 61: each difference between interpose and qbt-rules' own loader, pinned ----------------
-# The schedule is interpose's now. ${VAR} expansion stays qbt-rules': interpose's would silently
+# -- issue 61: each difference between the settings library and qbt-rules' own loader, pinned -----
+# The schedule is the library's. ${VAR} expansion stays qbt-rules': the library's would silently
 # change two working configurations (a variable set to "" with a :- default, and $${), and has
 # no option to keep them, so these pin qbt-rules' behaviour.
 
 
 def test_issue61_lone_context_variable_is_an_error(config_path: Path) -> None:
-    # 0.11.1 ended the list at the first missing _CRON and ignored a lone _CONTEXT. interpose
+    # 0.11.1 ended the list at the first missing _CRON and ignored a lone _CONTEXT. The library
     # ends it only when none of an item's variables is set, so it is an error naming both.
     env = {"QBT_RULES_SCHEDULE_0_CRON": "0 * * * *", "QBT_RULES_SCHEDULE_0_CONTEXT": "a"}
     env["QBT_RULES_SCHEDULE_1_CONTEXT"] = "b"
@@ -612,33 +612,33 @@ def test_issue61_variable_past_the_end_of_the_list_warns(config_path: Path) -> N
 
 
 def test_issue61_empty_variable_with_a_default_stays_empty(config_path: Path) -> None:
-    # Kept: a variable set to "" wins over the :- default (interpose would give the default)
+    # Kept: a variable set to "" wins over the :- default (the library would give the default)
     config_path.write_text("qbittorrent:\n  username: ${QB_USER:-admin2}\n", encoding="utf-8")
     assert load_config(config_path, environ={"QB_USER": ""}).qbt_username == ""
     assert load_config(config_path, environ={}).qbt_username == "admin2"
 
 
 def test_issue61_unset_variable_without_a_default_is_empty(config_path: Path) -> None:
-    # Kept: no error (interpose's default; its expand_unset="empty" would match this)
+    # Kept: no error (the library's default; its expand_unset="empty" would match this)
     config_path.write_text("qbittorrent:\n  username: ${QB_USER}x\n", encoding="utf-8")
     assert load_config(config_path, environ={}).qbt_username == "x"
 
 
 def test_issue61_dollar_dollar_brace_is_not_an_escape(config_path: Path) -> None:
-    # Kept: $${X} is "$" then ${X} expanded (interpose would give a literal ${X})
+    # Kept: $${X} is "$" then ${X} expanded (the library would give a literal ${X})
     config_path.write_text("qbittorrent:\n  username: a$${QB_USER}\n", encoding="utf-8")
     assert load_config(config_path, environ={"QB_USER": "me"}).qbt_username == "a$me"
 
 
 def test_issue61_a_name_that_is_not_a_variable_name_expands(config_path: Path) -> None:
-    # Kept: ${vars.x} is looked up as written, so unset it is empty (interpose: an error)
+    # Kept: ${vars.x} is looked up as written, so unset it is empty (the library: an error)
     config_path.write_text("qbittorrent:\n  username: u${vars.x}\n", encoding="utf-8")
     assert load_config(config_path, environ={}).qbt_username == "u"
     assert load_config(config_path, environ={"vars.x": "1"}).qbt_username == "u1"
 
 
 def test_unknown_keys_and_variables_warn(config_path: Path) -> None:
-    # interpose's warnings join Config.warnings, which the server logs at startup
+    # The library's warnings join Config.warnings, which the server logs at startup
     config_path.write_text(
         "listne: {port: 1}\nschedule:\n  - {cron: '0 * * * *', contxt: c, context: c}\n",
         encoding="utf-8",
@@ -652,7 +652,7 @@ def test_unknown_keys_and_variables_warn(config_path: Path) -> None:
 
 
 def test_aliases_warn_once(config_path: Path) -> None:
-    # The server.* aliases are this module's: interpose doesn't also call them unknown
+    # The server.* aliases are this module's: the library doesn't also call them unknown
     config_path.write_text("server:\n  port: 8080\n  api_key: k\n", encoding="utf-8")
     env = {"QBT_RULES_SERVER_HOST": "127.0.0.1"}
     (variable, key) = load_config(config_path, environ=env).warnings
@@ -844,3 +844,44 @@ def test_the_oidc_secrets_are_secrets(config_path: Path) -> None:
     assert str(cfg.oidc_client_secret) == "********"
     assert cfg.oidc_client_secret.reveal() == "cs-fixture"
     assert cfg.session_secret.reveal() == "ss"
+
+
+# -- record 0015: the lookup order on the settings library, end to end --------------------------
+
+
+@pytest.mark.parametrize(
+    ("layers", "host", "source"),
+    [
+        ((), "http://localhost:8080", "default"),
+        (("file",), "http://from-file:1", "file"),
+        (("file", "env"), "http://from-env:2", "QBT_RULES_QBITTORRENT_HOST"),
+        (("file", "env", "_FILE"), "http://from-file-var:3", "QBT_RULES_QBITTORRENT_HOST_FILE"),
+        (("env", "_FILE"), "http://from-file-var:3", "QBT_RULES_QBITTORRENT_HOST_FILE"),
+    ],
+)
+def test_file_variable_beats_variable_beats_file_beats_default(
+    config_path: Path, tmp_path: Path, layers: tuple[str, ...], host: str, source: str
+) -> None:
+    """QBT_RULES_<KEY>_FILE > QBT_RULES_<KEY> > config.yaml > default (.agents/stack.md)."""
+    env: dict[str, str] = {}
+    if "file" in layers:
+        config_path.write_text("qbittorrent:\n  host: http://from-file:1\n", encoding="utf-8")
+    if "env" in layers:
+        env["QBT_RULES_QBITTORRENT_HOST"] = "http://from-env:2"
+    if "_FILE" in layers:
+        held = tmp_path / "host.txt"
+        held.write_text("http://from-file-var:3\n", encoding="utf-8")
+        env["QBT_RULES_QBITTORRENT_HOST_FILE"] = str(held)
+    cfg = load_config(config_path, env)
+    assert cfg.qbt_host == host
+    assert cfg.sources["qbittorrent.host"] == source
+
+
+def test_a_secret_from_its_file_variable_is_a_secret(config_path: Path, tmp_path: Path) -> None:
+    """The secret library's Secret: masked by str(), revealed on request, one newline dropped."""
+    held = tmp_path / "pw"
+    held.write_text("s3cret\n", encoding="utf-8")
+    cfg = load_config(config_path, {"QBT_RULES_QBITTORRENT_PASSWORD_FILE": str(held)})
+    assert isinstance(cfg.qbt_password, Secret)
+    assert str(cfg.qbt_password) == "********"
+    assert cfg.qbt_password.reveal() == "s3cret"

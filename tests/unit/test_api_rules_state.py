@@ -17,7 +17,7 @@ import httpx2
 import pytest
 import yaml
 from fastapi.testclient import TestClient
-from interpose.secret import Secret
+from secret import Secret
 
 from qbt_rules.config import load_config
 from qbt_rules.config_loader import Config as RulesConfig

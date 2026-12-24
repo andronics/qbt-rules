@@ -1,5 +1,5 @@
 """
-The running configuration: the settings (config.py, on interpose) plus rules.yml
+The running configuration: the settings (config.py, on the settings library) plus rules.yml
 
 config.py resolves every setting once, at startup. rules.yml is different: it is
 re-read whenever it changes on disk (hot reload), and the dashboard's editor
@@ -36,7 +36,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# interpose's source for a schedule from config.yaml itself; "default" is none at all, and
+# The library's source for a schedule from config.yaml itself; "default" is none at all, and
 # anything else is the QBT_RULES_SCHEDULE_* variables (or the YAML file _FILE names)
 _FROM_FILE = "file"
 

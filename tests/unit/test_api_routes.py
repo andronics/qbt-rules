@@ -17,7 +17,7 @@ from unittest.mock import MagicMock
 import httpx2
 import pytest
 from fastapi.testclient import TestClient
-from interpose.secret import Secret
+from secret import Secret
 
 from qbt_rules import api, metrics
 from qbt_rules.config import Config, load_config

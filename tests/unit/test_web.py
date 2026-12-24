@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
 import httpx2
 import pytest
 from fastapi.testclient import TestClient
-from interpose.secret import Secret
+from secret import Secret
 
 from qbt_rules import __version__, api, metrics, web
 from qbt_rules.config import Config, load_config
@@ -750,7 +750,7 @@ class TestMetricsRoutes:
         assert client.get("/metrics").status_code == 404
 
     def test_content_type(self, client_with_metrics: TestClient) -> None:
-        """interpose's, with one charset (#28 item 4: 0.10.x sent it twice)"""
+        """The metrics content type, with one charset (#28 item 4: 0.10.x sent it twice)"""
         response = client_with_metrics.get("/metrics", headers=KEY)
         assert response.headers["content-type"] == "text/plain; version=0.0.4; charset=utf-8"
         assert response.headers["content-type"] == metrics.CONTENT_TYPE

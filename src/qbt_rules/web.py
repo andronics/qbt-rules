@@ -17,7 +17,7 @@ API-key form while ``auth.key_login`` is on; a valid ``?key=`` on a page URL sig
 in and redirects to the same URL without ``key=``, and an ``X-API-Key`` header signs in and
 serves the page. Forms post with the session's CSRF token; ``POST /logout`` ends the session.
 
-/metrics renders the app's interpose Registry (metrics.py). It needs the API key, as
+/metrics renders the app's metrics Registry (metrics.py). It needs the API key, as
 ``X-API-Key`` or ``?key=``, never the login session; it answers 404 while metrics.enabled is off.
 """
 

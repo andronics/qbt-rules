@@ -308,7 +308,7 @@ REDACTED = "<redacted>"
 
 
 def _env_vars_for(config_key: str) -> list[str]:
-    """The variables that override a config-file key: its own name (interpose's
+    """The variables that override a config-file key: its own name (the library's
     QBT_RULES_<KEY>), and for an aliased key (server.port, listen.port) the other's"""
     keys = [config_key]
     keys += [new for old, new in ALIASES.items() if old == config_key]
@@ -317,7 +317,7 @@ def _env_vars_for(config_key: str) -> list[str]:
 
 
 def _schedule_override(environ: Mapping[str, str]) -> str | None:
-    """What replaces the file's schedule list, as interpose reads it: QBT_RULES_SCHEDULE_FILE,
+    """What replaces the file's schedule list, as the library reads it: QBT_RULES_SCHEDULE_FILE,
     or the indexed variables, which hold a list when any variable of item 0 is set."""
     schedule = next(s for s in SETTINGS if s.key == "schedule")
     if f"{schedule.env}_FILE" in environ:

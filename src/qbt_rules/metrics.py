@@ -1,6 +1,6 @@
-"""Prometheus metrics on interpose's Registry (template-python decision 0007).
+"""Prometheus metrics, in the text exposition format (template-python decision 0007, record 0015).
 
-``api.create_app`` builds the app's ``interpose.metrics.Registry`` (``app.state.metrics``) with
+``api.create_app`` builds the app's ``Registry`` (``app.state.metrics``) with
 ``qbt_rules_build_info``, and a ``Metrics`` on the same registry with qbt-rules' own metrics:
 
 - state gauges, set from the queue, the worker and the schedule on every scrape (``scrape``):
@@ -13,15 +13,19 @@
 
 The names and label sets are prometheus_client's from 0.10.x, so dashboards and alerts keep working.
 Labels are in prometheus_client's multiprocess order (sorted by name), so even the sample lines
-read the same. interpose takes label values from sets declared up front: the action types
+read the same. A label takes its values from a set declared up front: the action types
 (schema.ACTION_TYPES), the HTTP methods and status codes, and the app's route names (declared by
 create_app). An event with a value outside its set (an unknown action type, an unusual HTTP
 method) isn't counted; an undeclared route name counts as ``unknown``.
 
-**Threads.** interpose's metrics aren't locked, and three threads change these: the worker, the
+**The mechanism** (``Label``, ``Counter``, ``Gauge``, ``Histogram``, ``Registry``) is this
+module's own (record 0015 removed interpose, whose metrics 0.11.6 and before used; record 0004:
+no prometheus_client). It writes the same text, so the goldens pin it unchanged.
+
+**Threads.** The metric classes aren't locked, and three threads change these: the worker, the
 scheduler and the event loop, while a scrape renders in the threadpool. Every change and every
-render here holds ``LOCK``, so a scrape never iterates a dict another thread is growing; each
-holds it for microseconds, never across I/O.
+render here holds the one ``LOCK``, so a scrape never iterates a dict another thread is growing;
+each holds it for microseconds, never across I/O.
 
 **Recording.** engine.py, worker.py and scheduler.py call the module-level ``record_*`` functions,
 which go to the ``Metrics`` the last ``create_app`` activated (``activate``): one app per process in
@@ -30,16 +34,24 @@ production. They are no-ops while metrics are off.
 
 from __future__ import annotations
 
+import bisect
+import math
+import re
 import threading
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from datetime import datetime
-
-from interpose.metrics import CONTENT_TYPE, Counter, Gauge, Histogram, Label, Registry
+from typing import TypeVar
 
 __all__ = [
     "CONTENT_TYPE",
     "LOCK",
+    "Counter",
+    "Gauge",
+    "Histogram",
+    "Label",
+    "Metric",
     "Metrics",
+    "Registry",
     "activate",
     "active",
     "build_registry",
@@ -47,6 +59,218 @@ __all__ = [
     "record_job_duration",
     "record_scheduler_fire",
 ]
+
+# -- the mechanism: label sets, counters, gauges, histograms and their text ----------------------
+
+CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8"
+
+LabelValues = tuple[str, ...]
+
+_METRIC_NAME = re.compile(r"[a-zA-Z_:][a-zA-Z0-9_:]*")
+_LABEL_NAME = re.compile(r"[a-zA-Z_][a-zA-Z0-9_]*")
+
+
+def _escape_value(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("\n", "\\n").replace('"', '\\"')
+
+
+def _escape_help(text: str) -> str:
+    return text.replace("\\", "\\\\").replace("\n", "\\n")
+
+
+def _number(value: float) -> str:
+    """A sample value as Prometheus reads it: integers without a point, NaN and +-Inf spelled."""
+    if math.isnan(value):
+        return "NaN"
+    if math.isinf(value):
+        return "+Inf" if value > 0 else "-Inf"
+    return str(int(value)) if value == int(value) else repr(float(value))
+
+
+def _sample(name: str, labels: Sequence[str], values: Sequence[str], value: float) -> str:
+    if labels:
+        pairs = ",".join(f'{k}="{_escape_value(v)}"' for k, v in zip(labels, values, strict=True))
+        name = f"{name}{{{pairs}}}"
+    return f"{name} {_number(value)}"
+
+
+class Label:
+    """A label name and the only values it may take, so the series count is fixed by the code
+    and its configuration, never by traffic. ``declare`` adds values; none is ever removed."""
+
+    __slots__ = ("_values", "name")
+
+    def __init__(self, name: str, values: Iterable[str] = ()) -> None:
+        if not _LABEL_NAME.fullmatch(name) or name.startswith("__"):
+            raise ValueError(f"label name {name!r} must match [a-zA-Z_][a-zA-Z0-9_]*, not __*")
+        if isinstance(values, str):
+            # A bare str is an iterable of characters: Label("kind", "ca") would allow "c", "a".
+            raise TypeError(f"label {name!r}: values must be an iterable of str, not a str")
+        self.name = name
+        self._values: set[str] = set()
+        self.declare(*values)
+
+    def declare(self, *values: str) -> None:
+        """Allow these values from now on."""
+        self._values.update(values)
+
+    def __contains__(self, value: object) -> bool:
+        return value in self._values
+
+
+class Metric:
+    """What every metric has: a name, help text, a type (``kind``) and its labels."""
+
+    def __init__(self, name: str, help: str, kind: str, labels: Sequence[Label] = ()) -> None:
+        if not _METRIC_NAME.fullmatch(name):
+            raise ValueError(f"metric name {name!r} must match [a-zA-Z_:][a-zA-Z0-9_:]*")
+        self.name = name
+        self.help = help
+        self.kind = kind
+        self.labels = tuple(labels)
+        if len(set(self.label_names)) != len(self.labels):
+            raise ValueError(f"metric {name!r}: a label name appears twice")
+        self.values: dict[LabelValues, float] = {}
+
+    @property
+    def label_names(self) -> tuple[str, ...]:
+        return tuple(label.name for label in self.labels)
+
+    @property
+    def series_names(self) -> frozenset[str]:
+        """Every sample name this metric writes."""
+        return frozenset({self.name})
+
+    def _check(self, values: Sequence[str]) -> LabelValues:
+        """The label values, if they fit this metric's labels and their declared sets. The value
+        isn't in the message: it's the kind that shouldn't be there at all."""
+        if len(values) != len(self.labels):
+            raise ValueError(
+                f"metric {self.name!r}: {len(values)} label values for {len(self.labels)} labels"
+            )
+        for label, value in zip(self.labels, values, strict=True):
+            if value not in label:
+                raise ValueError(
+                    f"metric {self.name!r}: label {label.name!r} got a value outside its "
+                    "declared set"
+                )
+        return tuple(values)
+
+    def _header(self) -> list[str]:
+        return [f"# HELP {self.name} {_escape_help(self.help)}", f"# TYPE {self.name} {self.kind}"]
+
+    def render(self) -> list[str]:
+        """HELP and TYPE, even with no sample, then one line per label set, sorted."""
+        lines = self._header()
+        for values, value in sorted(self.values.items()):
+            lines.append(_sample(self.name, self.label_names, values, value))
+        return lines
+
+
+class Counter(Metric):
+    """A value that only goes up."""
+
+    def __init__(self, name: str, help: str, labels: Sequence[Label] = ()) -> None:
+        super().__init__(name, help, "counter", labels)
+
+    def inc(self, *values: str, amount: float = 1.0) -> None:
+        # NaN and +Inf would poison the series until the process restarts.
+        if not (math.isfinite(amount) and amount >= 0):
+            raise ValueError(f"counter {self.name!r}: amount must be finite and zero or more")
+        key = self._check(values)
+        self.values[key] = self.values.get(key, 0.0) + amount
+
+
+class Gauge(Metric):
+    """A value that goes up and down."""
+
+    def __init__(self, name: str, help: str, labels: Sequence[Label] = ()) -> None:
+        super().__init__(name, help, "gauge", labels)
+
+    def set(self, value: float, *values: str) -> None:
+        self.values[self._check(values)] = value
+
+
+class Histogram(Metric):
+    """A classic histogram: cumulative buckets (``le`` inclusive), a sum and a count, per label
+    set."""
+
+    def __init__(
+        self, name: str, help: str, buckets: Sequence[float], labels: Sequence[Label] = ()
+    ) -> None:
+        super().__init__(name, help, "histogram", labels)
+        if "le" in self.label_names:
+            raise ValueError(f"histogram {name!r}: 'le' is reserved for the buckets")
+        bounds = sorted(float(b) for b in buckets)
+        if (
+            not bounds
+            or not all(math.isfinite(b) for b in bounds)
+            or len(set(bounds)) != len(bounds)
+        ):
+            raise ValueError(f"histogram {name!r}: buckets must be finite, distinct, at least one")
+        self.buckets = tuple(bounds)
+        # Per label set: a count per bucket (the last is +Inf; not cumulative), and the sum.
+        self.series: dict[LabelValues, tuple[list[int], list[float]]] = {}
+
+    @property
+    def series_names(self) -> frozenset[str]:
+        return frozenset({self.name, *(f"{self.name}{s}" for s in ("_bucket", "_sum", "_count"))})
+
+    def observe(self, value: float, *values: str) -> None:
+        if math.isnan(value):
+            raise ValueError(f"histogram {self.name!r}: can't observe NaN")
+        key = self._check(values)
+        counts, total = self.series.setdefault(key, ([0] * (len(self.buckets) + 1), [0.0]))
+        counts[bisect.bisect_left(self.buckets, value)] += 1
+        total[0] += value
+
+    def render(self) -> list[str]:
+        lines = self._header()
+        names = self.label_names
+        with_le = (*names, "le")
+        bounds = [*(repr(b) for b in self.buckets), "+Inf"]
+        for values, (counts, total) in sorted(self.series.items()):
+            running = 0
+            for bound, count in zip(bounds, counts, strict=True):
+                running += count
+                lines.append(_sample(f"{self.name}_bucket", with_le, (*values, bound), running))
+            lines.append(_sample(f"{self.name}_sum", names, values, total[0]))
+            lines.append(_sample(f"{self.name}_count", names, values, running))
+        return lines
+
+
+M = TypeVar("M", bound=Metric)
+
+
+class Registry:
+    """The metrics one endpoint exports, rendered in registration order."""
+
+    def __init__(self) -> None:
+        self._metrics: dict[str, Metric] = {}
+
+    def register(self, metric: M) -> M:
+        if metric.name in self._metrics:
+            raise ValueError(f"metric {metric.name!r} is registered twice")
+        # A histogram writes foo_bucket, foo_sum and foo_count: a counter called foo_count next
+        # to it would make two families share a sample name, and the scrape would fail.
+        for other in self._metrics.values():
+            if other.series_names & metric.series_names:
+                raise ValueError(
+                    f"metric {metric.name!r} clashes with the samples of {other.name!r}"
+                )
+        self._metrics[metric.name] = metric
+        return metric
+
+    def __iter__(self) -> Iterator[Metric]:
+        return iter(self._metrics.values())
+
+    def render(self) -> str:
+        """The text exposition of every metric, ending in a newline ("" when empty)."""
+        lines = [line for metric in self for line in metric.render()]
+        return "\n".join(lines) + "\n" if lines else ""
+
+
+# -- qbt-rules' metrics -------------------------------------------------------------------------
 
 LOCK = threading.Lock()
 

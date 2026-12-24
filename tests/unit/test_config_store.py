@@ -203,7 +203,7 @@ class TestRedactedConfigView:
         [
             ({"QBT_RULES_SCHEDULE_0_CRON": "* * * * *"}, "QBT_RULES_SCHEDULE_<N>_*"),
             ({"QBT_RULES_SCHEDULE_0_CRON_FILE": "/run/cron"}, "QBT_RULES_SCHEDULE_<N>_*"),
-            # interpose: item 0 exists when any of its variables is set, not only _CRON
+            # the settings library: item 0 exists when any of its variables is set, not only _CRON
             ({"QBT_RULES_SCHEDULE_0_CONTEXT": "c"}, "QBT_RULES_SCHEDULE_<N>_*"),
             ({"QBT_RULES_SCHEDULE_0_CONTEXT_FILE": "/run/c"}, "QBT_RULES_SCHEDULE_<N>_*"),
             ({"QBT_RULES_SCHEDULE_FILE": "/run/schedule.yaml"}, "QBT_RULES_SCHEDULE_FILE"),
