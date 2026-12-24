@@ -84,11 +84,7 @@ class Scheduler:
         self._set_entries(entries, now)
 
         self._tasks: list[dict[str, Any]] = []
-        for task in tasks:
-            cron_iter = croniter(task.cron, now)
-            self._tasks.append(
-                {"task": task, "iter": cron_iter, "next_fire": cron_iter.get_next(float)}
-            )
+        self.set_tasks(tasks, now)
 
         logger.info(
             f"Scheduler initialized with {len(self._entries)} entries and {len(self._tasks)} "
@@ -175,6 +171,28 @@ class Scheduler:
         self._entries = fresh
         return True
 
+    def set_tasks(self, tasks: Sequence[Task], now: float | None = None) -> None:
+        """
+        Make ``tasks`` the scheduler's own work (a stored backup.* setting changed, record 0009)
+
+        A task with the same name and cron keeps its next fire time; the list is swapped whole,
+        so the loop sees the old list or the new one, never a mix.
+        """
+        now = time.time() if now is None else now
+        kept = {(slot["task"].name, slot["task"].cron): slot for slot in self._tasks}
+        fresh = []
+        for task in tasks:
+            slot = kept.get((task.name, task.cron))
+            if slot is not None:
+                # The same dict, not a copy: the loop may be running this task now and sets
+                # its next_fire on the dict it holds when the task returns
+                slot["task"] = task
+                fresh.append(slot)
+                continue
+            cron_iter = croniter(task.cron, now)
+            fresh.append({"task": task, "iter": cron_iter, "next_fire": cron_iter.get_next(float)})
+        self._tasks = fresh
+
     def _refresh(self, now: float) -> None:
         """Read the source's entries; a bad one is logged and the schedule left as it was"""
         if self._source is None:
@@ -219,6 +237,7 @@ class Scheduler:
             "running": self.running,
             "thread_alive": self.is_alive(),
             "entry_count": len(self._entries),
+            "task_count": len(self._tasks),
             "last_fire": self.last_fire,
             "next_fires": [
                 {"context": e["context"], "cron": e["cron"], "next_fire": e["next_fire"]}

@@ -89,6 +89,24 @@ def setup_logging(logging_config: dict[str, Any]) -> None:
     logger.addHandler(console_handler)
 
 
+# The loggers uvicorn.run(log_level=...) sets a level on
+UVICORN_LOGGERS = ("uvicorn", "uvicorn.error", "uvicorn.access")
+
+
+def set_level(log_level: str) -> None:
+    """
+    Change logging.level on the running server (a stored setting saved, record 0009)
+
+    setup_logging puts the level on the handlers, the root logger staying at DEBUG, so this
+    sets it on every root handler, and on uvicorn's loggers as uvicorn.run did.
+    """
+    level = getattr(logging, log_level)
+    for handler in logging.getLogger().handlers:
+        handler.setLevel(level)
+    for name in UVICORN_LOGGERS:
+        logging.getLogger(name).setLevel(level)
+
+
 def get_logger(name: str) -> logging.Logger:
     """
     Get a logger instance for a module

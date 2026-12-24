@@ -89,7 +89,7 @@ def make(state_dir: Path, db: StateDB, queue: MagicMock, idp: FakeIdP) -> Make:
             settings = dataclasses.replace(settings, **changes)
         rules = RulesConfig(settings, state=db)
         services = api.Services(queue=cast(QueueManager, queue), worker=StubWorker(), rules=rules)
-        app = api.create_app(settings, services)
+        app = api.create_app(settings, services, environ=environ)
         if app.state.oidc is not None:
             app.state.oidc = idp.provider()
         # https: the session cookie is Secure (auth.secure_cookie), so never sent over http
@@ -145,6 +145,9 @@ ROUTES: list[tuple[str, str, str, dict[str, Any]]] = [
     ("GET", "/api/audit", "admin", {}),
     ("POST", "/api/backup", "admin", {}),
     ("POST", "/api/backup/restore?preview=1", "admin", {"archive": True}),
+    ("GET", "/api/settings", "admin", {}),
+    ("PUT", "/api/settings/backup.keep", "admin", {"json": {"value": 3}}),
+    ("DELETE", "/api/settings/backup.keep", "admin", {}),
     ("GET", "/", "viewer", {"page": True}),
     ("GET", "/jobs", "viewer", {"page": True}),
     ("GET", "/jobs/job-1", "viewer", {"page": True}),

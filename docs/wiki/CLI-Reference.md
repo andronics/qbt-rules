@@ -93,6 +93,9 @@ this version's (an older one is migrated, on the copy), and the rules' structure
 
 Print the effective configuration and where each value came from. Secrets: set or unset.
 
+A source is a variable, `file`, `stored` (the state database, saved from the Settings
+screen or `PUT /api/settings/{key}`) or `default`.
+
 The schedule is the one the server runs: the state database's once it holds the rules,
 unless the QBT_RULES_SCHEDULE_* variables replace it.
 

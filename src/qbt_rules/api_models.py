@@ -345,3 +345,53 @@ class BackupRestored(BaseModel):
     revision: int = Field(description="The revision the restore added")
     pre_restore: str = Field(description="The pre-restore archive's name, in backup.path")
     tables: list[str] = Field(description="The tables replaced")
+
+
+SettingSource = Literal["default", "stored", "file", "env", "_FILE"]
+
+
+class SettingView(BaseModel):
+    """One setting (record 0011). A secret's `value` and `default` are always null: `set` says
+    whether it has one."""
+
+    key: str = Field(examples=["logging.level"])
+    type: Literal["str", "int", "bool", "list"]
+    secret: bool
+    default: Any | None
+    value: Any | None = Field(
+        description="What the next start uses; a live setting (`restart` false) runs with it now"
+    )
+    set: bool = Field(description="Given anywhere but its default")
+    source: SettingSource
+    locked: bool = Field(
+        description="Not writable here: set by a variable (`locked_by`), or never storable"
+    )
+    locked_by: str | None = Field(
+        examples=["QBT_RULES_LOGGING_LEVEL"], description="The variable that sets it, if one does"
+    )
+    storable: bool = Field(
+        description="May be stored in the state database; false: the environment and the "
+        "config file only (bootstrap and sign-in settings, every secret)"
+    )
+    restart: bool = Field(description="Read at start only: a change applies at the next start")
+    description: str
+    check: dict[str, Any] | None = Field(
+        examples=[{"name": "one_of", "choices": ["DEBUG", "INFO", "WARNING", "ERROR"]}],
+        description="What the value must be: `name` (port, positive, non_negative, one_of, "
+        "cron, duration, decimal, one_process) with `min`, `max` or `choices`",
+    )
+
+
+class SettingList(BaseModel):
+    settings: list[SettingView]
+    warnings: list[str] = Field(
+        description="Stored rows not used (a value that fails its check, a key that is never "
+        "stored), each naming its key: DELETE removes one"
+    )
+
+
+class SettingChange(BaseModel):
+    setting: SettingView
+    applied: Literal["now", "restart"] = Field(
+        description="`now`: the running server uses it; `restart`: from the next start"
+    )

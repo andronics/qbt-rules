@@ -124,12 +124,22 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
         "ORDER BY rowid",
         "DELETE FROM refs WHERE kind = 'vars'",
     ),
+    # 5: stored settings (record 0009, point 5): a setting's value as JSON, by its dotted key.
+    # Only what config.STORABLE names is written, never a secret; the audit log says who and when
+    (
+        """CREATE TABLE settings (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        )""",
+    ),
 )
 # A backup's schema is checked against these statements, as written, for its version: change
 # a past entry and every older archive is refused. Add a new entry instead.
 SCHEMA_VERSION = len(MIGRATIONS)
 # The schema step that added the vars and schedule tables
 VARS_SCHEDULE_VERSION = 4
+# The schema step that added the settings table
+SETTINGS_VERSION = 5
 # The audit action that records config.yaml's schedule was imported, so it is imported once
 SCHEDULE_IMPORT_ACTION = "import.schedule"
 
@@ -607,6 +617,42 @@ class StateDB:
                 conn.execute("ROLLBACK")
                 raise
 
+    # -- stored settings (record 0009, point 5) --------------------------------------------------
+
+    def stored_settings(self) -> dict[str, Any]:
+        """The settings table: key -> value; {} before the schema has one"""
+        with self._connect() as conn:
+            return _stored_rows(conn)
+
+    def write_setting(
+        self,
+        key: str,
+        value: Any,
+        *,
+        actor: str,
+        action: str,
+        detail: dict[str, Any],
+        remove: bool = False,
+    ) -> None:
+        """Store ``value`` for ``key`` (or remove its row), with its audit entry, in one
+        transaction. The caller has checked the key may be stored: never a secret."""
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                if remove:
+                    conn.execute("DELETE FROM settings WHERE key = ?", (key,))
+                else:
+                    conn.execute(
+                        "INSERT INTO settings (key, value) VALUES (?, ?) "
+                        "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                        (key, json.dumps(value)),
+                    )
+                insert_audit(conn, actor, action, key, detail)
+                conn.execute("COMMIT")
+            except BaseException:
+                conn.execute("ROLLBACK")
+                raise
+
     def has_audit(self, action: str) -> bool:
         """Whether any audit entry is for ``action``"""
         with self._connect() as conn:
@@ -716,6 +762,38 @@ def _int(value: Any) -> int:
 
 # The keys of the ruleset that have tables of their own; anything else is a ruleset_extra row
 _OWN_TABLES = ("rules", "refs", "schedule")
+
+
+def _stored_rows(conn: sqlite3.Connection) -> dict[str, Any]:
+    if not _has_table(conn, "settings"):
+        return {}
+    found: dict[str, Any] = {}
+    for key, value in conn.execute("SELECT key, value FROM settings ORDER BY key"):
+        try:
+            found[str(key)] = json.loads(value)
+        except (TypeError, ValueError):
+            # Not JSON (a hand edit): its text, which the setting's check then takes or
+            # refuses like any value, so one bad row never stops the settings routes
+            found[str(key)] = str(value)
+    return found
+
+
+def read_stored_settings(path: Path) -> dict[str, Any]:
+    """The settings a state database holds, read only: {} when it doesn't exist or has no
+    settings table yet. Never creates or migrates it (config.load_effective reads it before the
+    server opens it)."""
+    path = Path(path)
+    if not path.exists():
+        return {}
+    uri = f"{path.resolve().as_uri()}?mode=ro"
+    try:
+        conn = sqlite3.connect(uri, uri=True, timeout=30)
+        try:
+            return _stored_rows(conn)
+        finally:
+            conn.close()
+    except sqlite3.Error as e:
+        raise StateError(f"{path} is not a usable state database: {e}") from None
 
 
 def _has_table(conn: sqlite3.Connection, name: str) -> bool:

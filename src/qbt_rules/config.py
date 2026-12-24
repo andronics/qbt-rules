@@ -1,11 +1,13 @@
 """Configuration.
 
-Every setting can come from four places, and the first one that has it wins:
+Every setting can come from five places, and the first one that has it wins:
 
 1. ``QBT_RULES_<NAME>_FILE``: a file that holds the value (Docker / Kubernetes secrets)
 2. ``QBT_RULES_<NAME>``: an environment variable
-3. the YAML config file (``QBT_RULES_CONFIG``, default ``/etc/qbt-rules/config.yaml``)
-4. the default in SETTINGS
+3. the state database's settings table, for the keys in STORABLE only (records 0009 point 5,
+   0015 point 3: a ``settings.Layer``, read by load_effective; written by the admin routes)
+4. the YAML config file (``QBT_RULES_CONFIG``, default ``/etc/qbt-rules/config.yaml``)
+5. the default in SETTINGS
 
 ``<NAME>`` is the dotted key in upper case, with the dots as underscores:
 ``qbittorrent.host`` is ``QBT_RULES_QBITTORRENT_HOST``.
@@ -55,7 +57,7 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -66,6 +68,7 @@ from croniter import croniter
 from secret import Secret
 from settings import (
     ConfigError,
+    Layer,
     Resolved,
     Setting,
     Settings,
@@ -82,14 +85,22 @@ __all__ = [
     "DEFAULT_STATE_DIR",
     "ENV_PREFIX",
     "HISTORY_DIRNAME",
+    "LIVE_FIELDS",
     "LOG_LEVELS",
     "PLACEHOLDER_API_KEY",
     "SETTINGS",
+    "STORABLE",
+    "STORED_SOURCE",
     "Config",
     "ConfigError",
     "ScheduleEntry",
+    "check_info",
     "duration_seconds",
     "load_config",
+    "load_effective",
+    "load_with_stored",
+    "source_kind",
+    "source_variable",
 ]
 
 ENV_PREFIX = "QBT_RULES_"
@@ -151,6 +162,22 @@ _ENV_REF = re.compile(r"\$\{([^}:]+)(?::-([^}]*))?\}")
 _UNIT_SECONDS = {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}
 
 
+# What each check accepts, for GET /api/settings (record 0011): the check function -> its
+# description. The library's checks are plain functions, so their limits are written here.
+CHECK_INFO: dict[object, dict[str, object]] = {
+    port: {"name": "port", "min": 1, "max": 65535},
+    positive: {"name": "positive", "min": 1},
+    non_negative: {"name": "non_negative", "min": 0},
+}
+
+
+def _one_of(*choices: str) -> Callable[[Value], str | None]:
+    """The library's one_of, with its choices recorded in CHECK_INFO"""
+    check = one_of(*choices)
+    CHECK_INFO[check] = {"name": "one_of", "choices": list(choices)}
+    return check
+
+
 def one_process(value: Value) -> None:
     """server.workers: only 1. Gunicorn's worker processes are gone (template-python 0008)."""
     positive(value)
@@ -195,6 +222,16 @@ def _decimal(value: Value) -> None:
         raise ValueError(f"expected a number, got {value!r}") from None
     if not number > 0:  # also rejects nan
         raise ValueError(f"must be greater than 0, got {value!r}")
+
+
+CHECK_INFO.update(
+    {
+        one_process: {"name": "one_process", "min": 1, "max": 1},
+        _duration: {"name": "duration"},
+        _cron: {"name": "cron"},
+        _decimal: {"name": "decimal", "min_exclusive": 0},
+    }
+)
 
 
 SETTINGS = Settings(
@@ -349,7 +386,7 @@ SETTINGS = Settings(
             "auth.api_key_role",
             "admin",
             "The role of the API key (the CLI, scripts, webhooks) and of a key-form sign-in.",
-            check=one_of("viewer", "operator", "editor", "admin"),
+            check=_one_of("viewer", "operator", "editor", "admin"),
         ),
         Setting(
             "auth.session_hours",
@@ -387,7 +424,7 @@ SETTINGS = Settings(
             "queue.backend",
             "sqlite",
             "Job queue: `sqlite` or `redis`.",
-            check=one_of("sqlite", "redis"),
+            check=_one_of("sqlite", "redis"),
         ),
         Setting(
             "queue.sqlite_path",
@@ -421,7 +458,7 @@ SETTINGS = Settings(
             "notifications.service",
             "generic",
             "Default `notify` service: `generic`, `discord`, `slack` or `ntfy`.",
-            check=one_of(*NOTIFY_SERVICES),
+            check=_one_of(*NOTIFY_SERVICES),
         ),
         Setting(
             "integrations.sonarr.url",
@@ -461,7 +498,7 @@ SETTINGS = Settings(
             "logging.level",
             "INFO",
             "Log level: `DEBUG`, `INFO`, `WARNING` or `ERROR`. DEBUG logs every rule evaluation.",
-            check=one_of(*LOG_LEVELS),
+            check=_one_of(*LOG_LEVELS),
         ),
         Setting(
             "logging.file",
@@ -523,6 +560,102 @@ SETTINGS = Settings(
 )
 CONFIG_ENV = SETTINGS.config_env
 _BY_KEY = {s.key: s for s in SETTINGS}
+
+# -- the database settings layer (records 0009 point 5, 0015 point 3) ---------------------------
+
+# What Config.sources says for a value from the state database's settings table
+STORED_SOURCE = "stored"
+# The settings a save applies to the running server at once, and the Config fields each one
+# feeds (api_settings.apply_live). Each is read per job, per request or per scheduler tick.
+LIVE_FIELDS: Mapping[str, tuple[str, ...]] = {
+    "dry_run": ("dry_run",),
+    "server.editor_enabled": ("editor_enabled",),
+    "queue.cleanup_after": ("cleanup_after",),
+    "notifications.service": ("notify_service",),
+    "integrations.sonarr.url": ("sonarr_url",),
+    "integrations.radarr.url": ("radarr_url",),
+    "integrations.trackie.url": ("trackie_url",),
+    "integrations.trackie.max_age": ("trackie_max_age",),
+    "integrations.trackie.timeout": ("trackie_timeout",),
+    "backup.enabled": ("backup_enabled",),
+    "backup.schedule": ("backup_schedule",),
+    "backup.keep": ("backup_keep",),
+    "backup.path": ("backup_path",),
+    "audit.cleanup_after": ("audit_cleanup_after",),
+    "logging.level": ("log_level",),
+}
+# Storable, but read once at start (the queue, the qBittorrent client, the log handlers, the
+# metrics middleware): a save takes effect at the next start, and the server never restarts
+# itself.
+_RESTART_STORABLE = (
+    # The request-body limit middleware takes it when the app is built
+    "backup.max_upload_mb",
+    "queue.backend",
+    "queue.sqlite_path",
+    "qbittorrent.host",
+    "qbittorrent.username",
+    "metrics.enabled",
+    "logging.file",
+    "logging.max_bytes",
+    "logging.backup_count",
+    "logging.trace_mode",
+    "logging.http_access",
+)
+# Key -> whether a save applies at once. Everything else is read from the environment and the
+# config file only: what is needed before the state database opens (state_dir, state.path,
+# rules.file, the listen address), sign-in (oidc.*, auth.*: a bad value must not lock everyone
+# out), the CLI's client.*, the schedule (its own tables), and every secret, which is never
+# stored (record 0009: it would need a key kept outside the database).
+STORABLE: Mapping[str, bool] = {
+    **{key: True for key in LIVE_FIELDS},
+    **{key: False for key in _RESTART_STORABLE},
+}
+if any(_BY_KEY[key].secret or _BY_KEY[key].is_section for key in STORABLE):  # pragma: no cover
+    raise RuntimeError("a secret or section setting is never storable")
+
+
+def source_kind(source: str) -> str:
+    """``default``, ``stored``, ``file``, ``env`` or ``_FILE``: what a Config.sources entry
+    (``QBT_RULES_X_FILE``, ``QBT_RULES_SERVER_PORT (alias of ...)``, ``default: /path``) is"""
+    head = re.split(r"[\s:]", source, maxsplit=1)[0]
+    if head.startswith(ENV_PREFIX):
+        return "_FILE" if head.endswith("_FILE") else "env"
+    if head in ("file", STORED_SOURCE):
+        return head
+    return "default"
+
+
+def source_variable(source: str) -> str | None:
+    """The variable a value came from, or None when it came from no variable"""
+    head = re.split(r"[\s:]", source, maxsplit=1)[0]
+    return head if head.startswith(ENV_PREFIX) else None
+
+
+def check_info(setting: Setting) -> dict[str, object] | None:
+    """What a setting's check= accepts, for the Settings screen; None without one"""
+    if setting.check is None:
+        return None
+    return dict(CHECK_INFO.get(setting.check, {"name": "custom"}))
+
+
+def _stored_layer(stored: Mapping[str, object], warnings: list[str]) -> Layer:
+    """The settings table's rows as a Layer. A row for a key that may not be stored (a secret,
+    a bootstrap or sign-in setting, an unknown key: a hand-edited or foreign database) is
+    ignored, with a warning that names the key and never its value."""
+    data: dict[str, Any] = {}
+    for key, value in stored.items():
+        if key not in STORABLE:
+            warnings.append(
+                f"the state database holds a value for {key}, which is not read from there "
+                "(only the environment and the config file set it): ignored"
+            )
+            continue
+        node = data
+        *parents, leaf = key.split(".")
+        for part in parents:
+            node = node.setdefault(part, {})
+        node[leaf] = value
+    return Layer(data=data, source=STORED_SOURCE, where="the state database")
 
 
 @dataclass(frozen=True)
@@ -632,21 +765,33 @@ class Config:
         )
 
 
-def load_config(path: Path | None = None, environ: Mapping[str, str] | None = None) -> Config:
-    """Load the configuration. A missing config file is not an error: defaults apply."""
+def load_config(
+    path: Path | None = None,
+    environ: Mapping[str, str] | None = None,
+    *,
+    stored: Mapping[str, object] | None = None,
+) -> Config:
+    """Load the configuration. A missing config file is not an error: defaults apply.
+
+    ``stored`` is the state database's settings table (key -> value), the layer between the
+    environment and the config file: ``_FILE`` > env > stored > file > default. Strict: a stored
+    value that fails its check is a ConfigError, as a file's is (load_effective drops it
+    instead, so a bad row never stops the server).
+    """
     env = dict(os.environ if environ is None else environ)
     if path is None:
         path = Path(env.get(CONFIG_ENV, str(DEFAULT_CONFIG_PATH)))
     raw = _read_yaml(path)
     data = _expand(raw, env)
+    warnings: list[str] = []
+    stored_layer = _stored_layer(stored or {}, warnings)
 
     # Everything refused, collected so one run reports all of it
     refused = _refused_variables(env)
     refused += _refused_misnamed_file(path)
     refused += _refused_keys(raw, path)
-    refused += _refused_legacy_paths(data, env)
+    refused += _refused_legacy_paths(data, env, stored_layer.data)
     refused += _refused_old_rules_location(data, env, path)
-    warnings: list[str] = []
     alias_sources = _apply_variable_aliases(env, refused, warnings)
     _apply_key_aliases(data, path, refused, warnings)
     if len(refused) == 1:
@@ -661,7 +806,10 @@ def load_config(path: Path | None = None, environ: Mapping[str, str] | None = No
     # The library reads the file (its errors name the path), and resolves from this module's copy
     # of it: ${VAR} expanded and the aliased keys moved to their canonical names.
     file_layer = SETTINGS.read_file(path, env)
-    r = SETTINGS.resolve(environ=env, layers=[replace(file_layer, data=_without_aliases(data))])
+    r = SETTINGS.resolve(
+        environ=env,
+        layers=[stored_layer, replace(file_layer, data=_without_aliases(data))],
+    )
     warnings += [str(warning) for warning in r.warnings]
     sources = dict(r.sources)
     sources.update(alias_sources)
@@ -764,6 +912,54 @@ def load_config(path: Path | None = None, environ: Mapping[str, str] | None = No
     )
 
 
+def load_with_stored(
+    path: Path | None, environ: Mapping[str, str] | None, stored: Mapping[str, object]
+) -> tuple[Config, dict[str, object]]:
+    """load_config with the stored rows, and the rows it used.
+
+    A row that fails its check (an archive restored from another version, a hand edit) is
+    left out with a warning naming the key, and the rest are used: a bad stored value must not
+    stop the server, since the Settings screen is where it is fixed.
+    """
+    try:
+        return load_config(path, environ, stored=stored), dict(stored)
+    except ConfigError:
+        pass
+    kept: dict[str, object] = {}
+    dropped: list[str] = []
+    for key, value in stored.items():
+        try:
+            load_config(path, environ, stored={key: value})
+        except ConfigError as e:
+            dropped.append(f"the stored value of {key} is not used: {e}")
+            continue
+        kept[key] = value
+    try:
+        cfg = load_config(path, environ, stored=kept)
+    except ConfigError as e:
+        # Each row loads alone but not together: start without any, rather than not at all
+        dropped.append(f"the stored values are not used together: {e}")
+        cfg, kept = load_config(path, environ), {}
+    return replace(cfg, warnings=cfg.warnings + tuple(dropped)), kept
+
+
+def load_effective(path: Path | None = None, environ: Mapping[str, str] | None = None) -> Config:
+    """The configuration the server runs: load_config, then again with the settings the state
+    database holds (record 0009, point 5). The database is found from the first load
+    (``state.path`` is never stored), read only, never created; without one, or without a
+    settings table yet, this is load_config. A database that can't be read adds a warning."""
+    from qbt_rules.state import StateError, read_stored_settings
+
+    cfg = load_config(path, environ)
+    try:
+        stored = read_stored_settings(cfg.state_path)
+    except StateError as e:
+        return replace(cfg, warnings=(*cfg.warnings, f"stored settings not read: {e}"))
+    if not stored:
+        return cfg
+    return load_with_stored(path, environ, stored)[0]
+
+
 # -- sign-in ------------------------------------------------------------------------------------
 
 ROLES = ("viewer", "operator", "editor", "admin")
@@ -840,7 +1036,12 @@ def _refused_keys(data: Mapping[str, Any], path: Path) -> list[str]:
     return refused
 
 
-def _effective(key: str, data: Mapping[str, Any], env: Mapping[str, str]) -> tuple[str, str]:
+def _effective(
+    key: str,
+    data: Mapping[str, Any],
+    env: Mapping[str, str],
+    stored: Mapping[str, Any] | None = None,
+) -> tuple[str, str]:
     """(value, source) of a plain setting, in the library's order, before it checks it.
 
     A _FILE variable that can't be read counts as unset here: resolving reports it.
@@ -854,6 +1055,9 @@ def _effective(key: str, data: Mapping[str, Any], env: Mapping[str, str]) -> tup
             pass
     elif setting.env in env:
         return env[setting.env], setting.env
+    value = _lookup(stored or {}, key)
+    if value is not None:
+        return _as_text(value), "stored in the state database"
     value = _lookup(data, key)
     if value is not None:
         return _as_text(value), "in the config file"
@@ -875,14 +1079,16 @@ _PATH_SETTINGS = (
 )
 
 
-def _refused_legacy_paths(data: Mapping[str, Any], env: Mapping[str, str]) -> list[str]:
+def _refused_legacy_paths(
+    data: Mapping[str, Any], env: Mapping[str, str], stored: Mapping[str, Any] | None = None
+) -> list[str]:
     """Every path setting under the 0.10.x /config volume: it would silently point at nothing.
 
     Checked here rather than with the library's check=, which stops at the first bad value.
     """
     refused = []
     for key in _PATH_SETTINGS:
-        value, source = _effective(key, data, env)
+        value, source = _effective(key, data, env, stored)
         if value and _is_legacy(value):
             refused.append(
                 f"{key}: {value} is under /config, which is no longer used: {_MOVED}. Remove "
