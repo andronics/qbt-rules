@@ -135,9 +135,20 @@ def _db_snapshot(db: StateDB) -> dict[str, Any]:
     }
 
 
+# SQLite's largest integer: a longer revision number can't be looked up (OverflowError)
+_MAX_REVISION = 2**63 - 1
+
+
 def _is_number(value: str) -> bool:
-    """ASCII digits only: str.isdigit() also takes "²", which int() refuses"""
-    return value.isascii() and value.isdecimal()
+    """ASCII digits only (str.isdigit() also takes "²", which int() refuses), and within
+    SQLite's integer range, so an oversized number is "no such revision", not a server error"""
+    # The length first: int() refuses a string of over 4300 digits with ValueError
+    return (
+        value.isascii()
+        and value.isdecimal()
+        and len(value) <= len(str(_MAX_REVISION))
+        and int(value) <= _MAX_REVISION
+    )
 
 
 def _revision_content(db: StateDB, revision: int) -> str | None:
@@ -329,16 +340,18 @@ def _save_db(
         except Exception as e:
             logger.warning(f"Saved the rules but reloading them failed: {e}")
 
-    saved = _db_snapshot(db)
+    # The revision this save made (or found unchanged), not a fresh read: another save
+    # landing meanwhile must not hand this client an ETag for rules it never saw
+    text = export_yaml(normalise(raw) if changed else current)
     return CompatJSONResponse(
         {
             "saved": changed,
-            "etag": saved["etag"],
-            "modified_at": saved["modified_at"],
-            "size": saved["size"],
+            "etag": str(revision),
+            "modified_at": db.revision_created_at(revision),
+            "size": len(text.encode("utf-8")),
             "validation": validation,
         },
-        headers={"ETag": f'"{saved["etag"]}"'},
+        headers={"ETag": f'"{revision}"'},
     )
 
 

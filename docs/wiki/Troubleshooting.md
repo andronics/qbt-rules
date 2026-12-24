@@ -131,6 +131,16 @@ Two refusals stop `qbt-rules serve` with one line and change nothing (design rec
 - **`rules.yml:<line>: <message> (N error(s); qbt-rules validate lists them all)`**: the state database is empty and `rules.yml` would be imported, but it fails validation. Run `qbt-rules validate` for every problem, fix the file and start again. A value JSON can't hold (an unquoted date, `.nan`, a key like `1:`) is refused the same way: quote it.
 - **`state.db has schema version N, newer than this qbt-rules knows`**: a newer image migrated the database. Run that image again, or restore an export (`qbt-rules rules export` from the newer image, then `rules import` here into a fresh `state.path`).
 
+### A backup restore is refused
+
+`qbt-rules backup verify` and `backup restore` print one line, `<file>: not restorable: <why>`, exit 2 and change nothing:
+
+- **`schema version N is newer than this qbt-rules knows`**: the archive came from a newer image. Restore it with that image (the manifest names the version), or export the rules there (`qbt-rules rules export`) and import them here.
+- **`does not match the manifest's sha256 (corrupt)`**, **`not a readable .tar.gz`**, **`fails integrity_check`**: the file was damaged (a partial copy or download). Use another archive; `backup list` shows the others, pre-restore ones included.
+- **`over the N MB limit (backup.max_upload_mb)`** or **`larger than 512 MB`**: raise `backup.max_upload_mb` if the archive is genuinely yours; the 512 MB per-member cap is fixed.
+- **`does not have the schema qbt-rules gives version N`** or **`an unexpected member`**: not an archive qbt-rules wrote, or one edited by hand.
+- **`cannot write the pre-restore archive into …`**: `backup.path` must be writable, since a restore always saves the current state first.
+
 ### Edits to rules.yml have no effect
 
 Since the state database, `rules.yml` is read once, on the first start, and never again. Change the rules in the dashboard's editor, or `qbt-rules rules import rules.yml` (one revision, validated first; the running server picks it up on its next job). `qbt-rules rules export` shows what the server runs.

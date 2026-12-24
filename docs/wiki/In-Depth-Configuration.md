@@ -68,6 +68,11 @@ Generated from the code: don't edit the table, run `uv run scripts/gen-wiki.py`.
 | `dry_run` | `QBT_RULES_DRY_RUN` | `False` | Log what rules would do without doing it. Replaces 0.10.x's `engine.dry_run`. |
 | `rules.file` | `QBT_RULES_RULES_FILE` | *(none)* | The rules file imported into the state database on the first start (then never read again). Empty: `rules.yml` in `state_dir` (`/var/lib/qbt-rules/rules.yml`). A relative path is relative to `state_dir`. |
 | `state.path` | `QBT_RULES_STATE_PATH` | *(none)* | The state database (SQLite): the rules and their revisions. Empty: `state.db` in `state_dir`. A relative path is relative to `state_dir`. Read at start only. |
+| `backup.enabled` | `QBT_RULES_BACKUP_ENABLED` | `False` | Write a backup archive of the state database on `backup.schedule`, keeping the newest `backup.keep`. |
+| `backup.path` | `QBT_RULES_BACKUP_PATH` | *(none)* | Directory for backup archives, scheduled and `qbt-rules backup create`'s, and the automatic pre-restore archive. Empty: `backups` in `state_dir` (`/var/lib/qbt-rules/backups`). A relative path is relative to `state_dir`. The archives hold the rules and the audit log: keep the directory private. |
+| `backup.keep` | `QBT_RULES_BACKUP_KEEP` | `7` | Scheduled-style archives (`qbt-rules-backup-*.tar.gz`) kept in `backup.path`; older ones are deleted. Pre-restore archives and other files are never deleted. |
+| `backup.schedule` | `QBT_RULES_BACKUP_SCHEDULE` | `0 3 * * *` | When the scheduler writes a backup, as a cron expression (with `backup.enabled`). |
+| `backup.max_upload_mb` | `QBT_RULES_BACKUP_MAX_UPLOAD_MB` | `64` | The largest backup archive a restore accepts, in MB. |
 | `server.api_key` | `QBT_RULES_SERVER_API_KEY` | *(none)* | Key for the HTTP API and the dashboard login (`openssl rand -hex 32`). Unset, the server starts but refuses every authenticated request, and `/api/health` says so. 🔒 Secret: use the `_FILE` variant. |
 | `server.workers` | `QBT_RULES_SERVER_WORKERS` | `1` | Must be 1: the server is one process, so its worker and scheduler run once. Kept so a 0.10.x config that sets it to 1 still loads. |
 | `server.editor_enabled` | `QBT_RULES_SERVER_EDITOR_ENABLED` | `True` | Allow saving `rules.yml` from the dashboard's rules editor. `false` keeps it read-only. |
