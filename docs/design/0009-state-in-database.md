@@ -78,3 +78,4 @@ Security, Architecture-Internals, CLI-Reference, HTTP-API-Reference, Troubleshoo
 |---|---|
 | 2026-12-23 | Proposed |
 | 2026-12-23 | Approved by the user. The backup archive format and commands are detailed in record 0012. The HTTP routes are specified in record 0011. |
+| 2026-12-24 | Open question settled by the user: the database settings layer is a wrapper in `config.py` after interpose, with the same precedence tests. |
