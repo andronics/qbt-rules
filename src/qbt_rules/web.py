@@ -324,6 +324,11 @@ def _callback_url(request: Request) -> str:
     return configured or str(request.url_for("auth_callback"))
 
 
+def _same_origin(url: str, other: str) -> bool:
+    a, b = urlsplit(url), urlsplit(other)
+    return (a.scheme, a.netloc) == (b.scheme, b.netloc)
+
+
 def provider(request: Request) -> oidc.Provider | None:
     found: oidc.Provider | None = request.app.state.oidc
     return found
@@ -449,8 +454,12 @@ def register(app: FastAPI, metrics_on: bool) -> None:
         found = provider(request)
         if user is not None and user.via == sessions.VIA_OIDC and found is not None:
             end = await run_in_threadpool(found.end_session_url)
-            if end:
+            if end and _same_origin(end, request.app.state.config.oidc_issuer):
                 return RedirectResponse(end, status_code=303)
+            if end:
+                # The page's form-action allows the issuer's host only (api._form_action), and
+                # browsers apply it to a form's redirects: a page that navigates there itself
+                return render(request, "signing_out.html", end_url=end)
         response = redirect(request, "/login", "signed_out=1")
         response.status_code = 303
         return response

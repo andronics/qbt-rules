@@ -42,7 +42,12 @@ def _client(config: Config, api_key: str = "") -> TestClient:
     services = api.Services(
         queue=cast(QueueManager, queue), worker=cast(api.WorkerLike, worker), rules=config
     )
-    return TestClient(api.create_app(config.settings, services), follow_redirects=False)
+    # https: the session cookie is Secure (auth.secure_cookie)
+    return TestClient(
+        api.create_app(config.settings, services),
+        base_url="https://testserver",
+        follow_redirects=False,
+    )
 
 
 def _json(response: httpx2.Response) -> dict[str, Any]:

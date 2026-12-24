@@ -226,6 +226,8 @@ def test_openapi_documents_the_routes(settings: Config) -> None:
         "/api/rules/history/{version_id}",
         "/api/rules/catalog",
         "/api/config/source",
+        "/api/backup",
+        "/api/backup/restore",
         "/metrics",
     }
     # Every operation has a summary (the wiki's table) and a documented success body
@@ -235,6 +237,9 @@ def test_openapi_documents_the_routes(settings: Config) -> None:
             success = next(v for k, v in op["responses"].items() if k.startswith("2"))
             if path == "/metrics":  # Prometheus text, not JSON
                 assert set(success["content"]) == {metrics.CONTENT_TYPE}
+                continue
+            if path == "/api/backup":  # the archive, not JSON
+                assert set(success["content"]) == {"application/gzip"}
                 continue
             assert success["content"]["application/json"]["schema"]
     put = paths["/api/rules/source"]["put"]

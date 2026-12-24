@@ -115,7 +115,10 @@ def make_client(
     if changes:
         settings = dataclasses.replace(settings, **changes)
     app = api.create_app(settings, services)
-    return TestClient(app, follow_redirects=False, root_path=root_path)
+    # https: the session cookie is Secure (auth.secure_cookie)
+    return TestClient(
+        app, base_url="https://testserver", follow_redirects=False, root_path=root_path
+    )
 
 
 @pytest.fixture
@@ -690,7 +693,7 @@ class TestRootPath:
     @pytest.mark.parametrize("page", ["/", "/jobs", "/rules", "/rules/edit"])
     def test_every_link_resolves_under_the_prefix(self, prefixed: TestClient, page: str) -> None:
         prefixed.get(f"/qbt/?key={API_KEY}")
-        url = f"http://testserver/qbt{page}"
+        url = f"https://testserver/qbt{page}"
         body = prefixed.get(url).text
         found = links(body)
         assert found

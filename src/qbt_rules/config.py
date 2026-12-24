@@ -271,6 +271,14 @@ SETTINGS = Settings(
             check=positive,
         ),
         Setting(
+            "audit.cleanup_after",
+            "365d",
+            "Delete audit-log entries older than this, daily and at start: seconds or a duration "
+            "(`365d`, `52w`). `0` keeps them all. The entry that marks config.yaml's schedule "
+            "as imported is never deleted.",
+            check=_duration,
+        ),
+        Setting(
             "server.api_key",
             "",
             "Key for the HTTP API and the dashboard login (`openssl rand -hex 32`). Unset, the "
@@ -355,6 +363,13 @@ SETTINGS = Settings(
             "The key that signs the session cookie. Empty: generated once into `session.key` in "
             "`state_dir` (mode 0600), outside the state database and its backups.",
             secret=True,
+        ),
+        Setting(
+            "auth.secure_cookie",
+            True,
+            "Send the session cookie only over https (its `Secure` flag). Set `false` only to "
+            "sign in over plain http from another machine (a test setup): browsers treat "
+            "`http://localhost` as secure, so local use needs no change.",
         ),
         Setting(
             "client.server_url",
@@ -562,6 +577,8 @@ class Config:
     backup_keep: int = 7
     backup_schedule: str = "0 3 * * *"
     backup_max_upload_mb: int = 64
+    # Audit-log entries older than this many seconds are deleted; None keeps them all
+    audit_cleanup_after: int | None = 365 * 86400
     # Sign-in (record 0010); defaults keep Configs built by hand working
     oidc_issuer: str = ""
     oidc_client_id: str = ""
@@ -574,6 +591,7 @@ class Config:
     api_key_role: str = "admin"
     session_hours: int = 12
     session_secret: Secret = field(default_factory=lambda: Secret(""))
+    secure_cookie: bool = True
     # What is wrong with the oidc.* settings: any one turns OIDC sign-in off
     oidc_problems: tuple[str, ...] = ()
     # Deprecated spellings in use (the server.* aliases): the server logs each at startup.
@@ -726,6 +744,7 @@ def load_config(path: Path | None = None, environ: Mapping[str, str] | None = No
         backup_keep=r.int("backup.keep"),
         backup_schedule=r.str("backup.schedule"),
         backup_max_upload_mb=r.int("backup.max_upload_mb"),
+        audit_cleanup_after=duration_seconds(r.str("audit.cleanup_after")) or None,
         oidc_issuer=r.str("oidc.issuer").strip(),
         oidc_client_id=r.str("oidc.client_id").strip(),
         oidc_client_secret=r.secret("oidc.client_secret"),
@@ -737,6 +756,7 @@ def load_config(path: Path | None = None, environ: Mapping[str, str] | None = No
         api_key_role=r.str("auth.api_key_role"),
         session_hours=r.int("auth.session_hours"),
         session_secret=r.secret("auth.session_secret"),
+        secure_cookie=r.bool("auth.secure_cookie"),
         oidc_problems=tuple(oidc_problems),
         warnings=tuple(warnings),
         sources=sources,

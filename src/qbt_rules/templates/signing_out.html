@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {# A navigation of its own, not a form's redirect: the provider's sign-out page is on another
+     host than the issuer, which form-action allows (web.logout) #}
+  <meta http-equiv="refresh" content="0; url={{ end_url }}">
+  <title>Signing out - qbt-rules</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; margin: 3rem auto; max-width: 32rem; padding: 0 1rem; }
+  </style>
+</head>
+<body>
+  <p>Signed out of qbt-rules. Signing you out of your identity provider&hellip;</p>
+  <p><a href="{{ end_url }}">Continue to your identity provider</a></p>
+</body>
+</html>

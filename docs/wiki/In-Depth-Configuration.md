@@ -76,6 +76,7 @@ Generated from the code: don't edit the table, run `uv run scripts/gen-wiki.py`.
 | `backup.keep` | `QBT_RULES_BACKUP_KEEP` | `7` | Scheduled-style archives (`qbt-rules-backup-*.tar.gz`) kept in `backup.path`; older ones are deleted. Pre-restore archives and other files are never deleted. |
 | `backup.schedule` | `QBT_RULES_BACKUP_SCHEDULE` | `0 3 * * *` | When the scheduler writes a backup, as a cron expression (with `backup.enabled`). |
 | `backup.max_upload_mb` | `QBT_RULES_BACKUP_MAX_UPLOAD_MB` | `64` | The largest backup archive a restore accepts, in MB. |
+| `audit.cleanup_after` | `QBT_RULES_AUDIT_CLEANUP_AFTER` | `365d` | Delete audit-log entries older than this, daily and at start: seconds or a duration (`365d`, `52w`). `0` keeps them all. The entry that marks config.yaml's schedule as imported is never deleted. |
 | `server.api_key` | `QBT_RULES_SERVER_API_KEY` | *(none)* | Key for the HTTP API and the dashboard login (`openssl rand -hex 32`). Unset, the server starts but refuses every authenticated request, and `/api/health` says so. 🔒 Secret: use the `_FILE` variant. |
 | `server.workers` | `QBT_RULES_SERVER_WORKERS` | `1` | Must be 1: the server is one process, so its worker and scheduler run once. Kept so a 0.10.x config that sets it to 1 still loads. |
 | `server.editor_enabled` | `QBT_RULES_SERVER_EDITOR_ENABLED` | `True` | Allow saving `rules.yml` from the dashboard's rules editor. `false` keeps it read-only. |
@@ -90,6 +91,7 @@ Generated from the code: don't edit the table, run `uv run scripts/gen-wiki.py`.
 | `auth.api_key_role` | `QBT_RULES_AUTH_API_KEY_ROLE` | `admin` | The role of the API key (the CLI, scripts, webhooks) and of a key-form sign-in. |
 | `auth.session_hours` | `QBT_RULES_AUTH_SESSION_HOURS` | `12` | How long an OIDC sign-in lasts, in hours. A key-form sign-in lasts 31 days. |
 | `auth.session_secret` | `QBT_RULES_AUTH_SESSION_SECRET` | *(none)* | The key that signs the session cookie. Empty: generated once into `session.key` in `state_dir` (mode 0600), outside the state database and its backups. 🔒 Secret: use the `_FILE` variant. |
+| `auth.secure_cookie` | `QBT_RULES_AUTH_SECURE_COOKIE` | `True` | Send the session cookie only over https (its `Secure` flag). Set `false` only to sign in over plain http from another machine (a test setup): browsers treat `http://localhost` as secure, so local use needs no change. |
 | `client.server_url` | `QBT_RULES_CLIENT_SERVER_URL` | `http://localhost:5000` | Server the CLI client submits jobs to. |
 | `client.api_key` | `QBT_RULES_CLIENT_API_KEY` | *(none)* | API key the CLI client sends. Empty: `server.api_key`, right for `docker exec` into the server's own container. 🔒 Secret: use the `_FILE` variant. |
 | `queue.backend` | `QBT_RULES_QUEUE_BACKEND` | `sqlite` | Job queue: `sqlite` or `redis`. |

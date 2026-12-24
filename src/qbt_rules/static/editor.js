@@ -189,7 +189,7 @@
       : hasErrors ? 'Fix the errors first' : !dirty ? 'No changes' : 'Save rules.yml';
     $('btn-diff').disabled = !onRules || !state.baseline;
     $('btn-history').disabled = !onRules;
-    $('btn-dryrun').disabled = !onRules;
+    if ($('btn-dryrun')) $('btn-dryrun').disabled = !onRules;
     editor.setReadOnly(!onRules || !state.editable);
   }
 
@@ -809,7 +809,8 @@
   // Dry run
   // ---------------------------------------------------------------------
 
-  $('btn-dryrun').addEventListener('click', function () {
+  // Left out of the page below the operator role (and the config tab below admin)
+  if ($('btn-dryrun')) $('btn-dryrun').addEventListener('click', function () {
     var select = $('dry-context');
     var previous = select.value;
     select.textContent = '';
@@ -958,7 +959,7 @@
   function selectTab(tab) {
     state.tab = tab;
     $('tab-rules').setAttribute('aria-selected', String(tab === 'rules'));
-    $('tab-config').setAttribute('aria-selected', String(tab === 'config'));
+    if ($('tab-config')) $('tab-config').setAttribute('aria-selected', String(tab === 'config'));
     $('banner-config').hidden = tab !== 'config';
     showReadonlyBanner();
     editor.setSession(tab === 'rules' ? rulesSession : configSession);
@@ -977,7 +978,7 @@
     updateState();
   }
   $('tab-rules').addEventListener('click', function () { selectTab('rules'); });
-  $('tab-config').addEventListener('click', function () { selectTab('config'); });
+  if ($('tab-config')) $('tab-config').addEventListener('click', function () { selectTab('config'); });
 
   // ---------------------------------------------------------------------
   // Panels

@@ -157,6 +157,10 @@ Expected, once: the dashboard's session cookie changed (it's now `qbt_rules_sess
 
 Expected, once: the session cookie is now signed with its own key (`auth.session_secret`, or `session.key` in the state directory), no longer one derived from the API key, so every earlier sign-in ends. Sign in again. It also happens when `session.key` is lost (a new state volume, a restore onto a fresh one) or can't be written: the log then says "sessions end at every restart"; make the state directory writable or set `auth.session_secret`.
 
+### Signing in works, then every page asks again
+
+The session cookie is `Secure` (`auth.secure_cookie`), so the browser sends it only over https. Over plain http from another machine the sign-in seems to work but the next page is signed out. Use https (a reverse proxy with TLS), `http://localhost`, or, on a test setup only, `QBT_RULES_AUTH_SECURE_COOKIE=false`.
+
 ### Setting up sign-in with authentik
 
 In authentik (the steps name its admin interface; other providers have the same pieces):

@@ -405,7 +405,8 @@ class Client(TestClient):
     """TestClient with the Flask test client's open(url, method=...) the cases use"""
 
     def __init__(self, app):
-        super().__init__(app, follow_redirects=False)
+        # https: the session cookie is Secure (auth.secure_cookie)
+        super().__init__(app, base_url="https://testserver", follow_redirects=False)
 
     def open(self, url: str, method: str = "GET", **kwargs):
         return self.request(method, url, **kwargs)

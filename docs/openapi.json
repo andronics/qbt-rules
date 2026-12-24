@@ -1968,6 +1968,271 @@
         }
       }
     },
+    "/api/backup": {
+      "post": {
+        "tags": [
+          "backup"
+        ],
+        "summary": "Download a new backup archive of the state database",
+        "description": "The same archive `qbt-rules backup create` writes (record 0012): `manifest.json` and an\nonline-backup copy of the state database; never the job queue or a secret. It holds the\nrules and the audit log: keep it private. Not written to `backup.path`, so not pruned.",
+        "operationId": "backup_download_api_backup_post",
+        "responses": {
+          "200": {
+            "description": "The archive, `qbt-rules-backup-<time>.tar.gz`",
+            "content": {
+              "application/gzip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyQuery": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    },
+    "/api/backup/restore": {
+      "post": {
+        "tags": [
+          "backup"
+        ],
+        "summary": "Restore a backup archive: preview it, then confirm",
+        "description": "Checked as `qbt-rules backup verify` checks it (size, members, checksum, schema,\nintegrity, ruleset); a refused archive is a 422 and changes nothing. A restore first writes\n`qbt-rules-pre-restore-<time>.tar.gz` into `backup.path` (never pruned), then copies the\nrows in one transaction as a new revision, with a `backup.restore` audit entry. Sessions\nare kept: the session signing key is outside the state database.",
+        "operationId": "backup_restore_api_backup_restore_post",
+        "security": [
+          {
+            "APIKeyQuery": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "preview",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "true: check the archive and show what a restore would change; no change",
+              "title": "Preview"
+            },
+            "description": "true: check the archive and show what a restore would change; no change"
+          },
+          {
+            "name": "confirm",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The preview's `sha256`: restore this archive (the one previewed)",
+              "title": "Confirm"
+            },
+            "description": "The preview's `sha256`: restore this archive (the one previewed)"
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "rules",
+                "all"
+              ],
+              "type": "string",
+              "description": "rules: the rules, refs, vars and schedule. all: also settings, the audit log and the daily rollup",
+              "default": "rules",
+              "title": "Scope"
+            },
+            "description": "rules: the rules, refs, vars and schedule. all: also settings, the audit log and the daily rollup"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BackupPreview"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BackupRestored"
+                    }
+                  ],
+                  "title": "Response Backup Restore Api Backup Restore Post"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "Precondition Required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/gzip": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          },
+          "description": "The archive, as the raw body (at most backup.max_upload_mb)"
+        }
+      }
+    },
     "/metrics": {
       "get": {
         "tags": [
@@ -2130,6 +2395,158 @@
           "entries"
         ],
         "title": "AuditList"
+      },
+      "BackupArchiveSummary": {
+        "properties": {
+          "created": {
+            "type": "string",
+            "title": "Created",
+            "description": "When the archive was made (ISO 8601)"
+          },
+          "app_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Version"
+          },
+          "schema_version": {
+            "type": "integer",
+            "title": "Schema Version"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Counts",
+            "description": "rules, refs, revisions, settings, audit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "created",
+          "app_version",
+          "schema_version",
+          "counts"
+        ],
+        "title": "BackupArchiveSummary"
+      },
+      "BackupCounts": {
+        "properties": {
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Counts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "counts"
+        ],
+        "title": "BackupCounts"
+      },
+      "BackupPreview": {
+        "properties": {
+          "sha256": {
+            "type": "string",
+            "title": "Sha256",
+            "description": "The archive's sha256: send it as `confirm` to restore it"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "rules",
+              "all"
+            ],
+            "title": "Scope"
+          },
+          "archive": {
+            "$ref": "#/components/schemas/BackupArchiveSummary"
+          },
+          "current": {
+            "$ref": "#/components/schemas/BackupCounts"
+          },
+          "diff": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Diff",
+            "description": "`rules`, `refs`, `other`: each `added`, `removed`, `changed` (ids or `kind.name`); `rules.reordered`"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sha256",
+          "scope",
+          "archive",
+          "current",
+          "diff",
+          "warnings"
+        ],
+        "title": "BackupPreview",
+        "description": "What a restore of the uploaded archive would change (record 0012); nothing changed."
+      },
+      "BackupRestored": {
+        "properties": {
+          "restored": {
+            "type": "boolean",
+            "const": true,
+            "title": "Restored"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "rules",
+              "all"
+            ],
+            "title": "Scope"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision",
+            "description": "The revision the restore added"
+          },
+          "pre_restore": {
+            "type": "string",
+            "title": "Pre Restore",
+            "description": "The pre-restore archive's name, in backup.path"
+          },
+          "tables": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tables",
+            "description": "The tables replaced"
+          }
+        },
+        "type": "object",
+        "required": [
+          "restored",
+          "scope",
+          "sha256",
+          "revision",
+          "pre_restore",
+          "tables"
+        ],
+        "title": "BackupRestored"
       },
       "CancelledJob": {
         "properties": {

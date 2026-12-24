@@ -96,7 +96,10 @@ def _client(settings: Config, queue: MagicMock, worker: StubWorker, **kwargs: An
     )
     if kwargs:
         settings = dataclasses.replace(settings, **kwargs)
-    return TestClient(api.create_app(settings, services), follow_redirects=False)
+    # https: the session cookie is Secure (auth.secure_cookie)
+    return TestClient(
+        api.create_app(settings, services), base_url="https://testserver", follow_redirects=False
+    )
 
 
 @pytest.fixture
