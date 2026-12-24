@@ -343,6 +343,7 @@ TOP_LEVEL_KEYS: dict[str, str] = {
     "refs": "Reusable vars, conditions and actions",
     "instances": "Per-instance overrides (not used yet)",
     "rules": "The rules, run top to bottom",
+    "schedule": "Jobs the built-in scheduler queues: a list of {cron, context}",
 }
 
 CONDITION_GROUPS = ("all", "any", "none")

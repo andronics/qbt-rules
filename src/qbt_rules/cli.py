@@ -104,7 +104,11 @@ def version() -> None:
 
 @app.command("config")
 def show_config(config: ConfigOption = None) -> None:
-    """Print the effective configuration and where each value came from. Secrets: set or unset."""
+    """Print the effective configuration and where each value came from. Secrets: set or unset.
+
+    The schedule is the one the server runs: the state database's once it holds the rules,
+    unless the QBT_RULES_SCHEDULE_* variables replace it.
+    """
     cfg = _load(config)
     for setting in SETTINGS:
         if setting.is_section:
@@ -124,10 +128,32 @@ def show_config(config: ConfigOption = None) -> None:
             )
             shown = "(unset)" if unset else f"{MASK} (set)"
         typer.echo(f"{setting.key} = {shown}  ({cfg.sources[setting.key]})")
-    for i, entry in enumerate(cfg.schedule):
-        typer.echo(f"schedule[{i}] = {entry.cron} -> {entry.context}  ({cfg.sources['schedule']})")
+    for i, (cron, context, source) in enumerate(_effective_schedule(cfg)):
+        typer.echo(f"schedule[{i}] = {cron} -> {context}  ({source})")
     for problem in (*cfg.warnings, *cfg.problems):
         typer.echo(f"warning: {problem}", err=True)
+
+
+def _effective_schedule(cfg: Config) -> list[tuple[str, str, str]]:
+    """The schedule the server runs: the QBT_RULES_SCHEDULE_* variables' when they replace it,
+    else the state database's once it holds a ruleset (record 0009), else config.yaml's, which
+    the first start imports"""
+    from qbt_rules.config_loader import schedule_override
+    from qbt_rules.state import VARS_SCHEDULE_VERSION, StateDB, StateError
+
+    settings = [(e.cron, e.context, cfg.sources["schedule"]) for e in cfg.schedule]
+    if schedule_override(cfg) is not None:
+        return settings
+    db = StateDB(cfg.state_path)
+    try:
+        if db.is_empty_or_unmigrated() or db.schema_version() < VARS_SCHEDULE_VERSION:
+            return settings
+        entries = db.load().get("schedule") or []
+    except (StateError, sqlite3.Error, ValueError, TypeError) as e:
+        typer.echo(f"warning: the schedule in {cfg.state_path} can't be read: {e}", err=True)
+        return settings
+    where = f"state database {cfg.state_path}"
+    return [(str(e["cron"]), str(e["context"]), where) for e in entries]
 
 
 @app.command()
@@ -385,7 +411,7 @@ def export_rules(
     ] = None,
     config: ConfigOption = None,
 ) -> None:
-    """Export the rules in the state database (state.path) as rules.yml YAML.
+    """Export the rules, vars and schedule in the state database (state.path) as rules.yml YAML.
 
     Comments are not kept; the revision imported from a file keeps that file's text. Exits 1
     when the database holds no rules, 2 when its schema is newer than this version knows.
@@ -419,11 +445,12 @@ def import_rules(
     source: Annotated[Path, typer.Argument(help="The rules.yml to import.", show_default=False)],
     config: ConfigOption = None,
 ) -> None:
-    """Replace every rule and ref in the state database (state.path) with a rules.yml.
+    """Replace every rule, ref, var and schedule entry in the state database with a rules.yml.
 
     One new revision, which keeps the file's text; the running server picks it up on its next
-    job. A file that fails validation (as `qbt-rules validate` checks it) changes nothing and
-    exits 2, as does a database with a newer schema than this version knows.
+    job, and the scheduler on its next tick. A file without `schedule:` leaves no schedule.
+    A file that fails validation (as `qbt-rules validate` checks it) changes nothing and exits
+    2, as does a database with a newer schema than this version knows.
     """
     from qbt_rules.state import (
         StateDB,

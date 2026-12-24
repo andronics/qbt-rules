@@ -6,7 +6,7 @@ A new `Scheduler` component runs inside the server process, structurally similar
 
 ### Configuration
 
-Add a `schedule:` list to `config.yaml`, alongside `server:`/`queue:`:
+The schedule lives in the state database with the rules (design record 0009): a top-level `schedule:` list in the rules, edited in the rules editor or exported and imported with `qbt-rules rules export` / `rules import`. A `schedule:` list in `config.yaml`, alongside `server:`/`queue:`, is imported into it once, on the first start (see [In-Depth Configuration](In-Depth-Configuration#the-state-database)); after that, edit it in the database. The format is the same in both places:
 
 ```yaml
 schedule:
@@ -36,7 +36,7 @@ QBT_RULES_SCHEDULE_1_CONTEXT=nightly
 
 If `QBT_RULES_SCHEDULE_FILE` or any of entry 0's variables is set, the environment-defined schedule **entirely replaces** `config.yaml`'s `schedule:` list — the two aren't merged, consistent with how every other field's environment variable overrides its `config.yaml` value outright. Setting `_N_CRON` without a matching `_N_CONTEXT` (or vice versa) fails server startup with an error naming both variables, same as a malformed `config.yaml` entry. A variable past the end of the list (`_3_CRON` with no `_2_*`) is ignored, and the server logs a warning naming it.
 
-It's also **not hot-reloaded**: unlike `rules.yml`, changes require a server restart to take effect (matching the rest of `config.yaml`, which is only read once at startup).
+**Edits apply without a restart.** The scheduler reads the schedule again on each poll tick (every 30 seconds), checking the rules' revision: an entry added fires from then on, one removed stops, and one left as it was keeps its next fire time. The environment variables are the exception: while they are set, their list is fixed for the run and a restart picks up a change to them.
 
 ### What Happens When It Fires
 

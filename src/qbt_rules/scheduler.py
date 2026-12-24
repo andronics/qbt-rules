@@ -8,12 +8,16 @@ job / systemd timer / sidecar container hitting the HTTP API on a schedule.
 Runs in a separate thread, structurally parallel to Worker. Calls
 queue.enqueue() directly -- no HTTP round-trip, no request context
 needed, since QueueManager.enqueue() has no such coupling.
+
+Given a ``source`` (the rules config's schedule, from the state database), it reads the
+entries again on every poll tick, so a schedule edit takes effect without a restart: the
+config checks the ruleset revision, which is one indexed read when nothing changed.
 """
 
 import logging
 import threading
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -52,6 +56,7 @@ class Scheduler:
         entries: list[dict[str, str]],
         poll_interval: float = 30.0,
         tasks: Sequence[Task] = (),
+        source: Callable[[], Sequence[Mapping[str, str]]] | None = None,
     ):
         """
         Initialize scheduler
@@ -62,6 +67,8 @@ class Scheduler:
                      validated (config.SETTINGS' schedule, on interpose)
             poll_interval: Seconds between checks for due entries (default: 30.0)
             tasks: Work run in this thread on a cron (backup.schedule), each fire logged
+            source: Gives the current entries, read every tick (the state database's
+                    schedule); None keeps ``entries`` for the run
         """
         self.queue = queue
         self.poll_interval = poll_interval
@@ -71,18 +78,10 @@ class Scheduler:
         self._stop = threading.Event()
         self.last_fire: dict[str, Any] | None = None
 
+        self._source = source
         now = time.time()
         self._entries: list[dict[str, Any]] = []
-        for entry in entries:
-            cron_iter = croniter(entry["cron"], now)
-            self._entries.append(
-                {
-                    "cron": entry["cron"],
-                    "context": entry["context"],
-                    "iter": cron_iter,
-                    "next_fire": cron_iter.get_next(float),
-                }
-            )
+        self._set_entries(entries, now)
 
         self._tasks: list[dict[str, Any]] = []
         for task in tasks:
@@ -98,7 +97,7 @@ class Scheduler:
 
     def start(self) -> None:
         """Start scheduler thread"""
-        if not self.has_entries:
+        if not (self.has_entries or self.live):
             logger.info("No schedule entries configured, scheduler not started")
             return
 
@@ -139,6 +138,57 @@ class Scheduler:
     @property
     def has_entries(self) -> bool:
         return bool(self._entries or self._tasks)
+
+    @property
+    def live(self) -> bool:
+        """Whether the entries follow a source, so the loop must run even with none yet"""
+        return self._source is not None
+
+    def _set_entries(self, entries: Sequence[Mapping[str, str]], now: float) -> bool:
+        """
+        Make ``entries`` the schedule; returns whether it changed
+
+        An entry that is still there (the same cron and context) keeps its next fire time, so
+        an edit elsewhere in the schedule neither skips nor repeats it; a new one fires from now.
+        """
+        wanted = [(str(e["cron"]), str(e["context"])) for e in entries]
+        if wanted == [(e["cron"], e["context"]) for e in self._entries]:
+            return False
+        kept: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        for old in self._entries:
+            kept.setdefault((old["cron"], old["context"]), []).append(old)
+        fresh = []
+        for cron, context in wanted:
+            same = kept.get((cron, context))
+            if same:
+                fresh.append(same.pop(0))
+                continue
+            cron_iter = croniter(cron, now)
+            fresh.append(
+                {
+                    "cron": cron,
+                    "context": context,
+                    "iter": cron_iter,
+                    "next_fire": cron_iter.get_next(float),
+                }
+            )
+        self._entries = fresh
+        return True
+
+    def _refresh(self, now: float) -> None:
+        """Read the source's entries; a bad one is logged and the schedule left as it was"""
+        if self._source is None:
+            return
+        try:
+            changed = self._set_entries(self._source(), now)
+        except Exception as e:  # a cron croniter refuses: the rest of the loop still runs
+            logger.error(f"Schedule not changed, its new entries are not usable: {e}")
+            return
+        if changed:
+            logger.info(
+                f"Schedule changed: {len(self._entries)} entr(ies): "
+                + (", ".join(f"{e['cron']} -> {e['context']}" for e in self._entries) or "none")
+            )
 
     def run(self, stop: threading.Event) -> None:
         """
@@ -183,6 +233,7 @@ class Scheduler:
         while not stop.is_set():
             try:
                 now = time.time()
+                self._refresh(now)
                 for entry in self._entries:
                     if now >= entry["next_fire"]:
                         self._fire(entry)

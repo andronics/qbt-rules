@@ -44,6 +44,7 @@ from qbt_rules import __version__
 from qbt_rules.state import (
     MIGRATIONS,
     SCHEMA_VERSION,
+    VARS_SCHEDULE_VERSION,
     StateDB,
     StateError,
     insert_audit,
@@ -72,14 +73,16 @@ _CHUNK = 1024 * 1024
 DEFAULT_MAX_UPLOAD_MB = 64
 ARCHIVE_MODE = 0o600
 
-# What each restore scope replaces: rules also replaces whatever else rules.yml held
-# (ruleset_extra: vars, schedule, instances); all adds the tables that are not the ruleset.
-# A table this schema doesn't have yet (settings) is skipped.
+# What each restore scope replaces: rules also replaces vars, the schedule and whatever else
+# rules.yml held (ruleset_extra: instances, version); all adds the tables that are not the
+# ruleset. A table this schema doesn't have yet (settings) is skipped.
 SCOPE_TABLES: dict[str, tuple[str, ...]] = {
-    "rules": ("rules", "refs", "ruleset_extra"),
+    "rules": ("rules", "refs", "vars", "schedule", "ruleset_extra"),
     "all": (
         "rules",
         "refs",
+        "vars",
+        "schedule",
         "ruleset_extra",
         "settings",
         "audit_log",
@@ -626,6 +629,10 @@ def preview(db: StateDB, checked: Checked, scope: str) -> dict[str, Any]:
     else:
         current_counts = {name: 0 for name in _COUNTED}
         current = {"rules": []}
+    restored = checked.ruleset
+    if checked.migrated_from < VARS_SCHEDULE_VERSION and "schedule" in current:
+        # A restore keeps the current schedule (restore_backup): not a change
+        restored = {**restored, "schedule": current["schedule"]}
     return {
         "scope": scope,
         "archive": {
@@ -635,7 +642,7 @@ def preview(db: StateDB, checked: Checked, scope: str) -> dict[str, Any]:
             "counts": checked.counts,
         },
         "current": {"counts": current_counts},
-        "diff": diff_rulesets(current, checked.ruleset),
+        "diff": diff_rulesets(current, restored),
     }
 
 
@@ -692,6 +699,10 @@ def restore_backup(
             copied = []
             for table in SCOPE_TABLES[scope]:
                 if table not in live_tables:
+                    continue
+                if table == "schedule" and checked.migrated_from < VARS_SCHEDULE_VERSION:
+                    # An archive from before the schedule table: its schedule was config.yaml's,
+                    # not in the archive, so the current one is kept rather than emptied
                     continue
                 columns = ", ".join(
                     f'"{r[1]}"' for r in conn.execute(f'PRAGMA main.table_info("{table}")')
