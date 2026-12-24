@@ -12,7 +12,7 @@ dependencies = [
     "secret @ git+https://github.com/andronics/secret@v1.0.0",
     "pyyaml>=6.0.4",
     "typer>=0.29.3",
-    "fastapi>=0.167.0",
+    "fastapi>=0.168.4",
     # cap: opentelemetry-api 1.46.0 makes FastAPI requests raise TypeError from get_logger.
     # lift when: opentelemetry-api 1.46.0 is yanked on PyPI, or review on 2027-06-01. since: 2026-12-04
     "opentelemetry-api!=1.46.0",
