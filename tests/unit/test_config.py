@@ -885,3 +885,30 @@ def test_a_secret_from_its_file_variable_is_a_secret(config_path: Path, tmp_path
     assert isinstance(cfg.qbt_password, Secret)
     assert str(cfg.qbt_password) == "********"
     assert cfg.qbt_password.reveal() == "s3cret"
+
+
+# -- review of record 0015's swap: nothing PyYAML or the OS says may carry a value -------------
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "qbittorrent:\n  password: !!int s3cretpw\n",
+        "qbittorrent:\n  password: !!timestamp s3cretpw\n",
+        "x: " + "[" * 5000 + "]" * 5000 + "\n",
+    ],
+)
+def test_a_value_yaml_cannot_build_is_a_config_error_without_it(
+    config_path: Path, text: str
+) -> None:
+    """PyYAML raises ValueError (with the value) or RecursionError, not a YAMLError: the
+    library reports the file instead, by position, never the value."""
+    config_path.write_text(text, encoding="utf-8")
+    with pytest.raises(ConfigError, match="cannot parse") as e:
+        load_config(config_path, {})
+    assert "s3cretpw" not in str(e.value)
+
+
+def test_a_path_settings_file_variable_with_a_nul_is_a_config_error(config_path: Path) -> None:
+    with pytest.raises(ConfigError, match="QBT_RULES_STATE_DIR_FILE: not a usable path"):
+        load_config(config_path, {"QBT_RULES_STATE_DIR_FILE": "a\x00b"})

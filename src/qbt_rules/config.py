@@ -830,7 +830,7 @@ def _effective(key: str, data: Mapping[str, Any], env: Mapping[str, str]) -> tup
     if file_var in env:
         try:
             return Path(env[file_var]).read_text(encoding="utf-8").rstrip(), file_var
-        except (OSError, UnicodeDecodeError):
+        except (OSError, UnicodeDecodeError, ValueError):  # ValueError: a NUL in the path
             pass
     elif setting.env in env:
         return env[setting.env], setting.env
@@ -900,7 +900,10 @@ def _read_yaml(path: Path) -> Mapping[str, Any]:
     """The file as parsed, for this module's own rules. The library reports anything wrong."""
     try:
         loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+    except Exception:
+        # Not only YAMLError: PyYAML's constructors raise ValueError and others with the value in
+        # the text (``!!int <secret>``), and deep nesting RecursionError. The library reads the
+        # file next and reports it by position only.
         return {}
     return loaded if isinstance(loaded, dict) else {}
 

@@ -317,6 +317,10 @@ def test_bad_names_are_refused() -> None:
         metrics.Label("__reserved")
     with pytest.raises(TypeError, match="not a str"):
         metrics.Label("k", "ab")
+    with pytest.raises(TypeError, match="values must be str"):
+        metrics.Label("k", [None])  # type: ignore[list-item]  # the wrong type, on purpose
+    with pytest.raises(TypeError, match="Label objects"):
+        metrics.Gauge("g", "h", ["k"])  # type: ignore[list-item]  # the wrong type, on purpose
     with pytest.raises(ValueError, match="appears twice"):
         metrics.Gauge("g", "h", [metrics.Label("k"), metrics.Label("k")])
 

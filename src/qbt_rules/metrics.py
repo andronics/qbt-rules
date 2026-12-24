@@ -112,6 +112,10 @@ class Label:
 
     def declare(self, *values: str) -> None:
         """Allow these values from now on."""
+        for value in values:
+            # Checked here, at startup, not at the first request or scrape that uses it
+            if not isinstance(value, str):
+                raise TypeError(f"label {self.name!r}: values must be str")
         self._values.update(values)
 
     def __contains__(self, value: object) -> bool:
@@ -128,6 +132,8 @@ class Metric:
         self.help = help
         self.kind = kind
         self.labels = tuple(labels)
+        if not all(isinstance(label, Label) for label in self.labels):
+            raise TypeError(f"metric {name!r}: labels must be Label objects")
         if len(set(self.label_names)) != len(self.labels):
             raise ValueError(f"metric {name!r}: a label name appears twice")
         self.values: dict[LabelValues, float] = {}
