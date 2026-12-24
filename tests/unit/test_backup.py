@@ -719,3 +719,18 @@ def test_cli_create_prunes_backup_path(cli_env: Path) -> None:
     result = runner.invoke(app, ["backup", "create"])
     assert result.exit_code == 0, result.output
     assert len(list_archives(directory)) == 7
+
+
+def test_a_damaged_page_with_a_matching_checksum_is_refused(db: StateDB, tmp_path: Path) -> None:
+    # The checksum can't catch damage done before it was computed: integrity_check does
+    damaged = tmp_path / "damaged.db"
+    db.backup_to(damaged)
+    with closing(sqlite3.connect(damaged)) as conn:
+        page_size = conn.execute("PRAGMA page_size").fetchone()[0]
+        (root,) = conn.execute("SELECT rootpage FROM sqlite_master WHERE name = 'rules'").fetchone()
+    data = bytearray(damaged.read_bytes())
+    offset = (root - 1) * page_size
+    data[offset + 3 : offset + 5] = b"\xff\xff"  # the page's cell count
+    damaged.write_bytes(bytes(data))
+    archive = _archive_of(tmp_path / "d.tar.gz", damaged)
+    _refused(db, archive, "integrity_check|not a usable database")

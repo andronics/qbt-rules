@@ -454,12 +454,13 @@ def _guarded(path: Path) -> sqlite3.Connection:
 
 
 def _check_database(scratch: Path, manifest: dict[str, Any]) -> int:
-    """integrity_check and the schema check on the scratch copy; its schema version"""
+    """The schema check, then integrity_check, on the scratch copy; its schema version
+
+    The schema first: until it is known to be exactly this code's, nothing (integrity_check
+    included) walks the tables it declares.
+    """
     try:
         with contextlib.closing(_guarded(scratch)) as conn:
-            result = [str(r[0]) for r in conn.execute("PRAGMA integrity_check").fetchall()]
-            if result != ["ok"]:
-                raise _Refused(f"{DATABASE} fails integrity_check: {result[0][:120]}")
             version = int(conn.execute("PRAGMA user_version").fetchone()[0])
             if version != manifest["schema_version"]:
                 raise _Refused(
@@ -476,6 +477,9 @@ def _check_database(scratch: Path, manifest: dict[str, Any]) -> int:
                 raise _Refused(
                     f"{DATABASE} does not have the schema qbt-rules gives version {version}"
                 )
+            result = [str(r[0]) for r in conn.execute("PRAGMA integrity_check").fetchall()]
+            if result != ["ok"]:
+                raise _Refused(f"{DATABASE} fails integrity_check: {result[0][:120]}")
     except sqlite3.DatabaseError as e:
         raise _Refused(f"{DATABASE} is not a usable database ({e})") from None
     return version
