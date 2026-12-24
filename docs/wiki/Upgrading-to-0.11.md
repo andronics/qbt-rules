@@ -78,7 +78,7 @@ Every timestamp in the JSON API is ISO 8601 in UTC (`2026-01-15T10:30:00.123456+
 
 ### The dashboard logs you out once
 
-The session cookie changed (`qbt_rules_session`), so a 0.10.x login isn't recognised: log in again with the API key. A `?key=` on a dashboard URL now logs in and redirects to the same URL without the key, and the login form needs its CSRF token (a script posting to `/login` must load the form first). Links are relative, so the dashboard works behind a path prefix.
+The session cookie changed (`qbt_rules_session`), so a 0.10.x login isn't recognised: log in again with the API key. A `?key=` on a dashboard URL now logs in and redirects to the same URL without the key, and the login form needs its CSRF token (a script posting to `/login` must load the form first). Links are relative, so the dashboard works behind a path prefix. Since the backup routes release the cookie is `Secure`: over plain http from another machine, sign-in fails until you use https (or `http://localhost`); on a test setup only, `QBT_RULES_AUTH_SECURE_COOKIE=false` ([Troubleshooting](Troubleshooting#signing-in-over-plain-http-keeps-returning-to-the-sign-in-page)).
 
 ### Logs go to the console
 

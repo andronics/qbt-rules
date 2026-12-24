@@ -311,3 +311,37 @@ class AuditList(BaseModel):
     limit: int
     offset: int
     entries: list[AuditEntry]
+
+
+class BackupArchiveSummary(BaseModel):
+    created: str = Field(description="When the archive was made (ISO 8601)")
+    app_version: str | None
+    schema_version: int
+    counts: dict[str, int] = Field(description="rules, refs, revisions, settings, audit")
+
+
+class BackupCounts(BaseModel):
+    counts: dict[str, int]
+
+
+class BackupPreview(BaseModel):
+    """What a restore of the uploaded archive would change (record 0012); nothing changed."""
+
+    sha256: str = Field(description="The archive's sha256: send it as `confirm` to restore it")
+    scope: Literal["rules", "all"]
+    archive: BackupArchiveSummary
+    current: BackupCounts
+    diff: dict[str, Any] = Field(
+        description="`rules`, `refs`, `other`: each `added`, `removed`, `changed` (ids or "
+        "`kind.name`); `rules.reordered`"
+    )
+    warnings: list[str]
+
+
+class BackupRestored(BaseModel):
+    restored: Literal[True]
+    scope: Literal["rules", "all"]
+    sha256: str
+    revision: int = Field(description="The revision the restore added")
+    pre_restore: str = Field(description="The pre-restore archive's name, in backup.path")
+    tables: list[str] = Field(description="The tables replaced")

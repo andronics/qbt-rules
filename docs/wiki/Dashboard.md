@@ -24,7 +24,7 @@ Open any dashboard page without a session and you're redirected to `/login?next=
 
 After signing in you land back on the page you asked for: `next` only ever holds a path on this server (a full URL, `//host` or a backslash trick is reduced to a path), so a crafted link can't send you to another site. The header shows who you are and your role, and a **Sign out** button (after an OIDC sign-in it also takes you to the provider's sign-out page). The JSON API accepts the same session, so the dashboard's pages call it directly.
 
-**Roles:** every page needs `viewer`. Starting a job needs `operator` (the form is hidden below it); saving the rules needs `editor`; the editor's `config.yaml` tab needs `admin`. The server refuses what a role can't do whatever the page shows. The roles upgrade changed the session's signing key, so every earlier sign-in ends once.
+**Roles:** every page needs `viewer`. Starting a job needs `operator` (the form is hidden below it); saving the rules needs `editor`; the editor's **Dry run** needs `operator` and its `config.yaml` tab `admin`, and each is left out of the page below that role. The server refuses what a role can't do whatever the page shows. The roles upgrade changed the session's signing key, so every earlier sign-in ends once.
 
 With no sign-in method left (`auth.key_login: false` and no working OIDC) the page says what to set; with the key form on but no API key configured, it says that instead.
 

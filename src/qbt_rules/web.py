@@ -324,6 +324,24 @@ def _callback_url(request: Request) -> str:
     return configured or str(request.url_for("auth_callback"))
 
 
+def _cookie_dropped(request: Request) -> bool:
+    """Whether this browser would refuse the Secure session cookie: plain http to a host
+    browsers don't count as secure (localhost they do), with auth.secure_cookie on. Its
+    sign-in then fails the CSRF (or OIDC state) check, which is all the server sees."""
+    from qbt_rules.config import LOCAL_HOSTS
+
+    return (
+        request.app.state.config.secure_cookie
+        and request.url.scheme == "http"
+        and request.url.hostname not in LOCAL_HOSTS
+    )
+
+
+def _same_origin(url: str, other: str) -> bool:
+    a, b = urlsplit(url), urlsplit(other)
+    return (a.scheme, a.netloc) == (b.scheme, b.netloc)
+
+
 def provider(request: Request) -> oidc.Provider | None:
     found: oidc.Provider | None = request.app.state.oidc
     return found
@@ -357,6 +375,7 @@ def register(app: FastAPI, metrics_on: bool) -> None:
             "login.html",
             next=sanitize_next(request.query_params.get("next")),
             error=LOGIN_ERRORS.get(error or "", LOGIN_ERRORS["1"] if error else None),
+            plain_http=error in ("csrf", "sso") and _cookie_dropped(request),
             key_login=config.key_login,
             oidc_on=provider(request) is not None,
             no_api_key=config.key_login and not request.app.state.api_key,
@@ -449,8 +468,12 @@ def register(app: FastAPI, metrics_on: bool) -> None:
         found = provider(request)
         if user is not None and user.via == sessions.VIA_OIDC and found is not None:
             end = await run_in_threadpool(found.end_session_url)
-            if end:
+            if end and _same_origin(end, request.app.state.config.oidc_issuer):
                 return RedirectResponse(end, status_code=303)
+            if end:
+                # The page's form-action allows the issuer's host only (api._form_action), and
+                # browsers apply it to a form's redirects: a page that navigates there itself
+                return render(request, "signing_out.html", end_url=end)
         response = redirect(request, "/login", "signed_out=1")
         response.status_code = 303
         return response

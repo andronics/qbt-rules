@@ -157,6 +157,10 @@ Expected, once: the dashboard's session cookie changed (it's now `qbt_rules_sess
 
 Expected, once: the session cookie is now signed with its own key (`auth.session_secret`, or `session.key` in the state directory), no longer one derived from the API key, so every earlier sign-in ends. Sign in again. It also happens when `session.key` is lost (a new state volume, a restore onto a fresh one) or can't be written: the log then says "sessions end at every restart"; make the state directory writable or set `auth.session_secret`.
 
+### Signing in over plain http keeps returning to the sign-in page
+
+The session cookie is `Secure` (`auth.secure_cookie`, on by default since the backup routes release), so a browser on plain http drops it, and with it the form's CSRF token and an OIDC sign-in's state: the sign-in page comes back with "The sign-in form expired" (or the provider sign-in fails), and says the page came over plain http. Use https (a reverse proxy with TLS), `http://localhost`, or, on a test setup only, `QBT_RULES_AUTH_SECURE_COOKIE=false`.
+
 ### Setting up sign-in with authentik
 
 In authentik (the steps name its admin interface; other providers have the same pieces):

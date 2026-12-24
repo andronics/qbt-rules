@@ -188,7 +188,7 @@
   <button class="btn ed-side-toggle" id="btn-side" type="button" aria-controls="ed-side">Outline</button>
   <div class="ed-tabs" role="tablist">
     <button class="ed-tab" role="tab" id="tab-rules" aria-selected="true" type="button">rules.yml</button>
-    <button class="ed-tab" role="tab" id="tab-config" aria-selected="false" type="button">config.yaml<span class="ro">read-only</span></button>
+    {% if can('admin') %}<button class="ed-tab" role="tab" id="tab-config" aria-selected="false" type="button">config.yaml<span class="ro">read-only</span></button>{% endif %}
   </div>
   <div class="ed-state" aria-live="polite">
     <span class="ed-dot busy" id="state-dot"></span>
@@ -202,7 +202,7 @@
   <div class="ed-spacer"></div>
   <button class="btn" id="btn-history" type="button" title="Versions kept by previous saves">History</button>
   <button class="btn" id="btn-diff" type="button" title="Compare with the saved file">Changes</button>
-  <button class="btn" id="btn-dryrun" type="button" title="Run the saved rules in dry-run mode">Dry run</button>
+  {% if can('operator') %}<button class="btn" id="btn-dryrun" type="button" title="Run the saved rules in dry-run mode">Dry run</button>{% endif %}
   <button class="btn primary" id="btn-save" type="button" disabled>Save<kbd>Ctrl+S</kbd></button>
 </div>
 <div class="ed-banner warn" id="banner-readonly" hidden></div>
@@ -312,8 +312,9 @@
       validate: {{ href('rules_validate')|tojson }},
       history: {{ href('rules_history')|tojson }},
       catalog: {{ href('rules_catalog')|tojson }},
-      config: {{ href('config_source')|tojson }},
-      execute: {{ href('execute')|tojson }},
+      // Only for the roles that may use them (the tab and the button are left out below that)
+      config: {{ (href('config_source') if can('admin') else none)|tojson }},
+      execute: {{ (href('execute') if can('operator') else none)|tojson }},
       jobsApi: {{ href('list_jobs')|tojson }},
       jobsPage: {{ href('dashboard_jobs')|tojson }},
       acePath: {{ static_href('vendor/ace', versioned=False)|tojson }}

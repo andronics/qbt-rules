@@ -4,6 +4,7 @@ scheduler without a restart."""
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import io
 import json
@@ -373,7 +374,8 @@ def test_a_schedule_edit_reaches_the_running_scheduler_without_a_restart(
 
 
 def test_a_live_scheduler_runs_even_with_no_entries_yet(tmp_path: Path) -> None:
-    settings = _settings(tmp_path)
+    # No tasks either: the audit log's pruning is a task of its own
+    settings = dataclasses.replace(_settings(tmp_path), audit_cleanup_after=None)
     services = api.build_services(settings)
     try:
         scheduler = cast(Scheduler, services.scheduler)

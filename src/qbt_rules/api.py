@@ -282,6 +282,15 @@ def build_services(config: Config) -> Services:
             f"Scheduled backups: {config.backup_schedule} into {config.backup_path}, keeping "
             f"{config.backup_keep}"
         )
+    from qbt_rules.api_backup import sweep_scratch
+
+    sweep_scratch(config.state_path.parent)
+    if config.audit_cleanup_after and rules.state is not None:
+        from qbt_rules.scheduler import Task
+
+        audit_db, keep = rules.state, config.audit_cleanup_after
+        prune_audit(audit_db, keep)
+        tasks.append(Task("audit-prune", AUDIT_PRUNE_CRON, lambda: prune_audit(audit_db, keep)))
     # The database's schedule is read again every tick (an edit needs no restart); the
     # QBT_RULES_SCHEDULE_* variables' list is fixed for the run
     follow = rules.state is not None and rules.schedule_override is None
@@ -293,6 +302,28 @@ def build_services(config: Config) -> Services:
     )
     close: Callable[[], None] | None = getattr(queue, "close", None)
     return Services(queue=queue, worker=worker, rules=rules, scheduler=scheduler, close=close)
+
+
+# When the audit log is pruned (audit.cleanup_after), besides once at start: after the default
+# backup.schedule, so the night's archive still holds what is about to go
+AUDIT_PRUNE_CRON = "30 3 * * *"
+
+
+def prune_audit(db: Any, keep_seconds: int) -> int:
+    """Delete audit entries older than ``keep_seconds``; a failure is logged, never raised (a
+    full disk must not stop the server or the scheduler thread)."""
+    from datetime import timedelta
+
+    try:
+        cutoff = datetime.now(UTC) - timedelta(seconds=keep_seconds)
+    except OverflowError:  # longer than the calendar: nothing is that old
+        return 0
+    try:
+        removed: int = db.prune_audit(cutoff)
+    except Exception:
+        logger.exception("Could not prune the audit log (audit.cleanup_after)")
+        return 0
+    return removed
 
 
 def _integrations(config: Config) -> dict[str, Any]:
@@ -350,26 +381,50 @@ def services(request: Request) -> Services:
 # -- Middleware ----------------------------------------------------------------------------------
 
 
+# The one route whose body may be larger than MAX_REQUEST_BYTES: a backup archive, up to
+# backup.max_upload_mb (record 0012)
+UPLOAD_PATH = "/api/backup/restore"
+
+
+def app_path(scope: Scope) -> str:
+    """The request's path inside the app, without the root path (a proxy's sub-path)."""
+    path = str(scope.get("path", ""))
+    root = str(scope.get("root_path", "")).rstrip("/")
+    if root and path.startswith(root):
+        path = path[len(root) :]
+    return path
+
+
 class BodyLimit:
-    """413 for a declared body over MAX_REQUEST_BYTES, before anything reads it.
+    """413 for a declared body over MAX_REQUEST_BYTES (``upload_bytes`` for UPLOAD_PATH),
+    before anything reads it.
 
     A body sent without Content-Length (chunked) is counted as it is read instead
-    (read_json_body).
+    (read_json_body, and the restore route's own reader).
     """
 
-    def __init__(self, app: ASGIApp) -> None:
+    def __init__(self, app: ASGIApp, upload_bytes: int = MAX_REQUEST_BYTES) -> None:
         self.app = app
+        self.upload_bytes = upload_bytes
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "http":
+            upload = app_path(scope) == UPLOAD_PATH
+            limit = self.upload_bytes if upload else MAX_REQUEST_BYTES
             for name, value in scope["headers"]:
                 if name == b"content-length":
                     try:
-                        too_large = int(value) > MAX_REQUEST_BYTES
+                        too_large = int(value) > limit
                     except ValueError:
                         too_large = False
                     if too_large:
-                        await error_response(413, TOO_LARGE_MESSAGE)(scope, receive, send)
+                        message = (
+                            f"A backup archive may be at most {limit // (1024 * 1024)} MB "
+                            "(backup.max_upload_mb)"
+                            if upload
+                            else TOO_LARGE_MESSAGE
+                        )
+                        await error_response(413, message)(scope, receive, send)
                         return
         await self.app(scope, receive, send)
 
@@ -510,11 +565,7 @@ class SecurityHeaders:
 
         nonce = secrets.token_urlsafe(16)
         scope[CSP_NONCE_SCOPE] = nonce
-        path = str(scope.get("path", ""))
-        root = str(scope.get("root_path", "")).rstrip("/")
-        if root and path.startswith(root):
-            path = path[len(root) :]
-        if path.startswith(self.DOCS):
+        if app_path(scope).startswith(self.DOCS):
             policy = (
                 "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
                 "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
@@ -651,8 +702,10 @@ def create_app(config: Config, services: Services | None = None) -> FastAPI:
         session_cookie=sessions.SESSION_COOKIE,
         max_age=sessions.SESSION_MAX_AGE,
         same_site="lax",
+        # Secure: never sent over plain http, where it could be read and replayed on the way
+        https_only=config.secure_cookie,
     )
-    app.add_middleware(BodyLimit)
+    app.add_middleware(BodyLimit, upload_bytes=config.backup_max_upload_mb * 1024 * 1024)
     app.add_middleware(SecurityHeaders, form_action=_form_action(config))
     _register_error_handlers(app)
 
@@ -690,6 +743,9 @@ def create_app(config: Config, services: Services | None = None) -> FastAPI:
     from qbt_rules.api_studio import router as studio_router
 
     app.include_router(studio_router)
+    from qbt_rules.api_backup import router as backup_router
+
+    app.include_router(backup_router)
 
     from qbt_rules import web
 

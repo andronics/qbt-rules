@@ -613,6 +613,34 @@ class StateDB:
             row = conn.execute("SELECT 1 FROM audit_log WHERE action = ? LIMIT 1", (action,))
             return row.fetchone() is not None
 
+    def prune_audit(self, older_than: datetime, actor: str = "scheduler") -> int:
+        """Delete the audit entries made before ``older_than`` (audit.cleanup_after), and say
+        so in one new entry when any went; how many went.
+
+        The entry that marks config.yaml's schedule as imported is kept whatever its age:
+        without it the schedule would be imported again.
+        """
+        cutoff = older_than.astimezone(UTC).isoformat()
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                cursor = conn.execute(
+                    "DELETE FROM audit_log WHERE created_at < ? AND action != ?",
+                    (cutoff, SCHEDULE_IMPORT_ACTION),
+                )
+                removed = int(cursor.rowcount)
+                if removed:
+                    insert_audit(
+                        conn, actor, "audit.prune", None, {"removed": removed, "before": cutoff}
+                    )
+                conn.execute("COMMIT")
+            except BaseException:
+                conn.execute("ROLLBACK")
+                raise
+        if removed:
+            logger.info(f"Audit log: {removed} entries before {cutoff} deleted")
+        return removed
+
     def audit_count(self) -> int:
         with self._connect() as conn:
             return int(conn.execute("SELECT COUNT(*) FROM audit_log").fetchone()[0])

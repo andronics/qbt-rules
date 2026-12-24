@@ -92,7 +92,10 @@ def make(state_dir: Path, db: StateDB, queue: MagicMock, idp: FakeIdP) -> Make:
         app = api.create_app(settings, services)
         if app.state.oidc is not None:
             app.state.oidc = idp.provider()
-        return TestClient(app, follow_redirects=False, root_path=root_path)
+        # https: the session cookie is Secure (auth.secure_cookie), so never sent over http
+        return TestClient(
+            app, base_url="https://testserver", follow_redirects=False, root_path=root_path
+        )
 
     return build
 
@@ -128,16 +131,20 @@ ROUTES: list[tuple[str, str, str, dict[str, Any]]] = [
     ("GET", "/api/rules", "viewer", {}),
     ("GET", "/api/rules/first", "viewer", {}),
     ("GET", "/api/refs", "viewer", {}),
+    ("GET", "/api/refs/conditions/none", "viewer", {"allowed": 404}),
     ("GET", "/api/analysis/refs", "viewer", {}),
     ("GET", "/api/stats/daily", "viewer", {}),
     ("GET", "/api/contexts", "viewer", {}),
     ("GET", "/api/rules/source", "viewer", {}),
     ("GET", "/api/rules/history", "viewer", {}),
+    ("GET", "/api/rules/history/none", "viewer", {"allowed": 404}),
     ("GET", "/api/rules/catalog", "viewer", {}),
     ("POST", "/api/rules/validate", "viewer", {"json": {"content": RULES}}),
     ("PUT", "/api/rules/source", "editor", {"json": {"content": RULES + "\n"}, "if_match": True}),
     ("GET", "/api/config/source", "admin", {}),
     ("GET", "/api/audit", "admin", {}),
+    ("POST", "/api/backup", "admin", {}),
+    ("POST", "/api/backup/restore?preview=1", "admin", {"archive": True}),
     ("GET", "/", "viewer", {"page": True}),
     ("GET", "/jobs", "viewer", {"page": True}),
     ("GET", "/jobs/job-1", "viewer", {"page": True}),
@@ -155,6 +162,8 @@ def _call(
     headers = dict(headers)
     if extra.get("if_match"):
         headers["If-Match"] = client.get("/api/rules/source", headers=KEY).headers["ETag"]
+    if extra.get("archive"):
+        return client.request(method, path, content=archive_bytes(client), headers=headers)
     if extra.get("form") is not None:
         token = headers.pop("X-CSRF-Token", "")
         return client.request(
@@ -169,13 +178,28 @@ def _expect(caller: str, minimum: str) -> str:
     return "allowed" if ORDER.index(caller) >= ORDER.index(minimum) else "forbidden"
 
 
-def _check(response: httpx2.Response, expected: str, page: bool) -> None:
+def archive_bytes(client: TestClient) -> bytes:
+    """A backup archive of the app's own state database, as an upload body."""
+    import tempfile
+
+    from qbt_rules.backup import create_backup
+
+    app: Any = client.app
+    with tempfile.TemporaryDirectory() as tmp:
+        return create_backup(app.state.services.rules.state, Path(tmp)).read_bytes()
+
+
+def _check(
+    response: httpx2.Response, expected: str, page: bool, allowed: int | None = None
+) -> None:
     if expected == "signin":
         assert response.status_code == (302 if page else 401), response.text
         if page:
             assert "login" in response.headers["Location"]
     elif expected == "forbidden":
         assert response.status_code == 403, response.text
+    elif allowed is not None:
+        assert response.status_code == allowed, response.text
     else:
         assert response.status_code < 400, response.text
 
@@ -196,7 +220,7 @@ def test_role_by_route_for_oidc_sessions(
         assert sign_in(client, idp, [f"qbtr-{caller}"]).status_code == 302
         headers["X-CSRF-Token"] = csrf(client)
     response = _call(client, method, path, extra, headers)
-    _check(response, _expect(caller, minimum), bool(extra.get("page")))
+    _check(response, _expect(caller, minimum), bool(extra.get("page")), extra.get("allowed"))
 
 
 @pytest.mark.parametrize("key_role", ORDER)
@@ -213,7 +237,76 @@ def test_role_by_route_for_the_api_key(
 ) -> None:
     client = make({"QBT_RULES_AUTH_API_KEY_ROLE": key_role})
     response = _call(client, method, path, extra, KEY)
-    _check(response, _expect(key_role, minimum), page=False)
+    _check(response, _expect(key_role, minimum), page=False, allowed=extra.get("allowed"))
+
+
+# Routes outside the matrix, each with why. Anything else the app serves must be in ROUTES.
+NO_ROLE = {
+    ("GET", "/healthz"): "liveness probe",
+    ("GET", "/readyz"): "readiness probe",
+    ("GET", "/api/health"): "health, no data",
+    ("GET", "/api/version"): "version, no data",
+    ("GET", "/login"): "the sign-in page",
+    ("POST", "/login"): "the key form (CSRF-checked)",
+    ("GET", "/login/oidc"): "starts an OIDC sign-in",
+    ("GET", "/auth/callback"): "the provider's redirect back",
+    ("POST", "/logout"): "sign-out (CSRF-checked)",
+    ("GET", "/openapi.json"): "the schema",
+    ("GET", "/docs"): "Swagger UI",
+    ("GET", "/docs/oauth2-redirect"): "Swagger UI",
+    ("GET", "/redoc"): "ReDoc",
+}
+# The API key only, never a session: test_metrics_take_the_key_only
+KEY_ONLY = {("GET", "/metrics")}
+
+
+def _app_routes(routes: Any) -> list[Any]:
+    """Every route the app answers, in the order it tries them, routers' routes included."""
+    found = []
+    for route in routes:
+        included = getattr(route, "original_router", None)
+        if included is not None:
+            found += _app_routes(included.routes)
+        elif getattr(route, "methods", None):
+            found.append(route)
+    return found
+
+
+def _route_for(app: Any, method: str, path: str) -> Any:
+    from starlette.routing import Match
+
+    scope = {"type": "http", "method": method, "path": path.partition("?")[0]}
+    for route in _app_routes(app.routes):
+        match, _ = route.matches(scope)
+        if match == Match.FULL:
+            return route
+    return None
+
+
+def test_the_matrix_covers_every_route_the_app_serves(client: TestClient) -> None:
+    """A route added without a line in ROUTES (or NO_ROLE, with its reason) fails here."""
+    app: Any = client.app
+    covered = {id(_route_for(app, method, path)) for method, path, _, _ in ROUTES}
+    missing = [
+        (method, route.path)
+        for route in _app_routes(app.routes)
+        for method in sorted(route.methods - {"HEAD"})
+        if id(route) not in covered and (method, route.path) not in NO_ROLE.keys() | KEY_ONLY
+    ]
+    assert missing == [], "add these to ROUTES (with their role) or NO_ROLE (with why)"
+
+
+def test_every_matrix_and_no_role_line_is_a_real_route(client: TestClient) -> None:
+    app: Any = client.app
+    for method, path, _, _ in ROUTES:
+        assert _route_for(app, method, path) is not None, (method, path)
+    served = {(m, r.path) for r in _app_routes(app.routes) for m in r.methods}
+    assert (NO_ROLE.keys() | KEY_ONLY) <= served
+
+
+@pytest.mark.parametrize(("method", "path"), sorted(NO_ROLE))
+def test_the_no_role_routes_need_no_sign_in(client: TestClient, method: str, path: str) -> None:
+    assert client.request(method, path).status_code not in (401, 403)
 
 
 def test_a_wrong_key_is_401_on_every_api_route(client: TestClient) -> None:
@@ -369,7 +462,7 @@ def test_the_oidc_redirect_url_setting_is_sent(make: Make, idp: FakeIdP) -> None
 def test_the_redirect_url_follows_the_root_path(make: Make) -> None:
     client = make(root_path="/qbt")
     params = begin(client)
-    assert params["redirect_uri"] == "http://testserver/qbt/auth/callback"
+    assert params["redirect_uri"] == "https://testserver/qbt/auth/callback"
 
 
 def test_logout_ends_the_session_and_goes_to_the_provider(client: TestClient, idp: FakeIdP) -> None:
@@ -380,6 +473,26 @@ def test_logout_ends_the_session_and_goes_to_the_provider(client: TestClient, id
     response = client.post("/logout", data={"csrf_token": token})
     assert response.status_code == 303
     assert response.headers["Location"] == f"{ISSUER}end-session/?client_id={CLIENT_ID}"
+    assert client.get("/api/me").status_code == 401
+
+
+def test_logout_to_a_provider_on_another_host_is_a_page_that_goes_there(
+    client: TestClient, idp: FakeIdP
+) -> None:
+    sign_in(client, idp, ["qbtr-viewer"])
+    elsewhere = "https://logout.idp-other.test/end/"
+    idp.adapter.register_uri(
+        "GET",
+        ISSUER.rstrip("/") + "/.well-known/openid-configuration",
+        json={**idp.discovery(), "end_session_endpoint": elsewhere},
+    )
+    app: Any = client.app
+    app.state.oidc._discovery = None  # read the provider's metadata again
+    response = client.post("/logout", data={"csrf_token": csrf(client)})
+    assert response.status_code == 200
+    target = f"{elsewhere}?client_id={CLIENT_ID}"
+    assert f'content="0; url={target}"' in response.text
+    assert f'href="{target}"' in response.text
     assert client.get("/api/me").status_code == 401
 
 
@@ -615,6 +728,62 @@ def test_the_audit_route_pages(client: TestClient, db: StateDB) -> None:
     assert (data["total"], data["limit"], data["offset"], len(data["entries"])) == (3, 2, 1, 2)
     assert data["entries"][0]["id"] > data["entries"][1]["id"]
     assert client.get("/api/audit?limit=999", headers=KEY).json()["limit"] == 200
+
+
+# -- the session cookie --------------------------------------------------------------------------
+
+
+def _session_cookie(response: httpx2.Response) -> str:
+    (cookie,) = [c for c in response.headers.get_list("set-cookie") if "qbt_rules_session" in c]
+    return cookie.lower()
+
+
+def test_the_session_cookie_is_https_only(client: TestClient) -> None:
+    cookie = _session_cookie(key_form(client))
+    assert "; secure" in cookie
+    assert "httponly" in cookie
+    assert "samesite=lax" in cookie
+
+
+def test_a_sign_in_over_plain_http_says_why_it_fails(make: Make) -> None:
+    client = make()
+    client.base_url = httpx2.URL("http://qbt.lan")
+    response = key_form(client)
+    assert "error=csrf" in response.headers["Location"]
+    page = client.get("/login?error=csrf").text
+    assert "QBT_RULES_AUTH_SECURE_COOKIE" in page
+    client.base_url = httpx2.URL("http://localhost")
+    assert "QBT_RULES_AUTH_SECURE_COOKIE" not in client.get("/login?error=csrf").text
+
+
+def test_auth_secure_cookie_false_allows_plain_http(make: Make) -> None:
+    client = make({"QBT_RULES_AUTH_SECURE_COOKIE": "false"})
+    client.base_url = httpx2.URL("http://testserver")
+    assert "; secure" not in _session_cookie(key_form(client))
+    assert client.get("/api/me").status_code == 200
+
+
+# -- the old editor hides what the role can't use ------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("role", "config_tab", "dry_run"),
+    [
+        ("viewer", False, False),
+        ("operator", False, True),
+        ("editor", False, True),
+        ("admin", True, True),
+    ],
+)
+def test_the_editor_shows_the_config_tab_and_dry_run_by_role(
+    client: TestClient, idp: FakeIdP, role: str, config_tab: bool, dry_run: bool
+) -> None:
+    sign_in(client, idp, [f"qbtr-{role}"])
+    page = client.get("/rules/edit").text
+    assert ('id="tab-config"' in page) is config_tab
+    assert ('id="btn-dryrun"' in page) is dry_run
+    assert ("config: null" not in page) is config_tab
+    assert ("execute: null" not in page) is dry_run
 
 
 # -- security headers ----------------------------------------------------------------------------

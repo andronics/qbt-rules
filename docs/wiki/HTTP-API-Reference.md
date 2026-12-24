@@ -17,6 +17,8 @@ Generated from the code: don't edit the table, run `uv run scripts/gen-wiki.py`.
 |---|---|---|
 | `GET` | `/api/analysis/refs` | Where refs are used, unused, copied inline or repeated, and the order check |
 | `GET` | `/api/audit` | The audit log, newest first |
+| `POST` | `/api/backup` | Download a new backup archive of the state database |
+| `POST` | `/api/backup/restore` | Restore a backup archive: preview it, then confirm |
 | `GET` | `/api/config/source` | config.yaml as text, read-only, with credentials masked |
 | `GET` | `/api/contexts` | The contexts rules and the schedule refer to |
 | `POST` | `/api/execute` | Queue a job |
@@ -52,7 +54,9 @@ What each route needs (see [Authentication](#authentication)): the least role, f
 | viewer | every `GET` under `/api` below not named otherwise, `POST /api/rules/validate`, `GET /api/me`, and the dashboard pages |
 | operator | `POST /api/execute`, `DELETE /api/jobs/{job_id}`, and starting a job from the Jobs page |
 | editor | `PUT /api/rules/source` |
-| admin | `GET /api/config/source` (the redacted `config.yaml`), `GET /api/audit` |
+| admin | `GET /api/config/source` (the redacted `config.yaml`), `GET /api/audit`, `POST /api/backup`, `POST /api/backup/restore` |
+
+A test walks every route the app serves and fails if one is missing from the role tests, so a new route cannot skip its role.
 
 ### Probes
 
@@ -267,7 +271,36 @@ The dashboard's rules editor (`/rules/edit`) is a static page; everything it sho
 
 They answer `503` when the server was started without a config to edit.
 
-There are no backup routes yet: record 0011's `POST /api/backup` and `POST /api/backup/restore` will be admin-only. Until then, back up and restore with the CLI's [`qbt-rules backup`](CLI-Reference) commands.
+### POST /api/backup
+
+Admin only. Answers with a new backup archive of the state database as a download (`application/gzip`, `Content-Disposition: attachment; filename="qbt-rules-backup-<time>.tar.gz"`, `Cache-Control: no-store`): the archive [`qbt-rules backup create`](CLI-Reference) writes (record 0012), `manifest.json` and an online-backup copy of the database, never the job queue or a secret. It holds the rules and the audit log: keep it private. It is not written to `backup.path`, so it is neither kept on the server nor pruned. Audited as `backup.download` with the archive's name, `sha256` and size.
+
+```bash
+curl -fsS -X POST -H "X-API-Key: $KEY" -o qbt-rules-backup.tar.gz http://localhost:5000/api/backup
+```
+
+### POST /api/backup/restore
+
+Admin only. The archive is the raw request body (`Content-Type: application/gzip`), at most `backup.max_upload_mb` (64 MB; `413` past it, whether declared or streamed). Two calls, so a restore is always of the archive that was previewed:
+
+1. `?preview=1`: the archive is checked as `qbt-rules backup verify` checks it (size, members, checksum, schema, integrity, ruleset) and the answer shows what a restore would change. Nothing changes.
+
+   ```json
+   {"archive": {"app_version": "0.12.0", "counts": {"audit": 40, "refs": 2, "revisions": 9, "rules": 5, "settings": 0}, "created": "2026-12-24T03:00:00+00:00", "schema_version": 4}, "current": {"counts": {"audit": 52, "refs": 2, "revisions": 12, "rules": 6, "settings": 0}}, "diff": {"other": {"added": [], "changed": [], "removed": []}, "refs": {"added": [], "changed": ["conditions.hd"], "removed": []}, "rules": {"added": [], "changed": ["tag-hd"], "removed": ["new-rule"], "reordered": false}}, "scope": "rules", "sha256": "<the archive's sha256>", "warnings": []}
+   ```
+
+2. The same archive again with `?confirm=<that sha256>`: checked again, then `qbt-rules-pre-restore-<time>.tar.gz` (the state before, never pruned) is written into `backup.path`, and the rows are copied in one transaction as a new revision, with a `backup.restore` audit entry.
+
+   ```json
+   {"pre_restore": "qbt-rules-pre-restore-20261224T101500Z.tar.gz", "restored": true, "revision": 13, "scope": "rules", "sha256": "<the archive's sha256>", "tables": ["rules", "refs", "vars", "schedule", "ruleset_extra"]}
+   ```
+
+`?scope=rules` (the default) replaces the rules, refs, vars and schedule; `?scope=all` also the settings, the audit log and the daily rollup. Without `confirm` the answer is `428`; with a `sha256` that is not this archive's, or for an archive this server has not previewed in the last 30 minutes, `412` (a restart forgets previews: preview again). A refused archive is `422`, with the reason, and changes nothing. Everyone stays signed in: the session signing key is outside the state database. A session needs its `X-CSRF-Token`, as for any write.
+
+```bash
+curl -fsS -X POST -H "X-API-Key: $KEY" -H "Content-Type: application/gzip" --data-binary @qbt-rules-backup.tar.gz "http://localhost:5000/api/backup/restore?preview=1"
+curl -fsS -X POST -H "X-API-Key: $KEY" -H "Content-Type: application/gzip" --data-binary @qbt-rules-backup.tar.gz "http://localhost:5000/api/backup/restore?confirm=<sha256>"
+```
 
 ### GET /api/me
 
@@ -287,7 +320,7 @@ The audit log, newest first: every sign-in, failed sign-in, sign-in refused for 
 {"entries": [{"action": "http.write", "actor": "<sub>", "created_at": "2026-12-24T10:00:00+00:00", "detail": {"role": "operator", "status": 202}, "id": 7, "target": "POST /api/execute"}], "limit": 50, "offset": 0, "total": 7}
 ```
 
-`actor` is the OIDC `sub`, `api-key:api-key` (the key on the request), `api-key:key` (a key-form sign-in) or `anonymous`. `action` is `auth.login`, `auth.login_failed`, `auth.login_denied`, `auth.logout`, `auth.denied` (`detail.needs` the role it needed), `http.write` (`detail.status` the answer), or a command's (`backup.restore`). `target` is the method and route. No entry holds a key, token, code or secret. `503` on a server without a state database.
+`actor` is the OIDC `sub`, `api-key:api-key` (the key on the request), `api-key:key` (a key-form sign-in) or `anonymous`. `action` is `auth.login`, `auth.login_failed`, `auth.login_denied`, `auth.logout`, `auth.denied` (`detail.needs` the role it needed), `http.write` (`detail.status` the answer), `backup.download`, `backup.restore`, or `audit.prune` (`detail.removed`: entries older than `audit.cleanup_after`, 365 days by default, were deleted). `target` is the method and route. No entry holds a key, token, code or secret. `503` on a server without a state database.
 
 ## Authentication
 
@@ -320,8 +353,8 @@ Every non-2xx response follows the same shape:
 | `403` | A session request without its CSRF token, or saving `rules.yml` when it can't be saved |
 | `404` | Job ID, saved version (or endpoint) not found |
 | `405` | The path exists but not with that method (the `Allow` header lists the ones it takes) |
-| `413` | Request body over 2 MB |
+| `413` | Request body over 2 MB (a backup archive: over `backup.max_upload_mb`) |
 | `500` | Unhandled server-side error. The body never carries the exception's text: check `docker logs` |
 | `503` | `/api/health` reporting the server itself is unhealthy, `/readyz` not ready, or, on any authenticated endpoint, no API key configured on the server (`"message": "No API key is configured on the server: ..."`) |
 
-The rules editor's endpoints add `412` (stale ETag), `422` (invalid rules), `428` (no ETag) and `503` (no config): see [above](#rules-editor-endpoints). The `error` names are fixed, whatever Python version runs the server: `413` is `Payload Too Large` and `422` is `Unprocessable Entity`, as in 0.10.x (Python 3.13 renamed them `Content Too Large` and `Unprocessable Content`), and `414` and `416`, if they ever reach the API, are `URI Too Long` and `Requested Range Not Satisfiable`. *(Changed in 0.11: `405` used to be an HTML page, and some `500`s carried the exception's text.)*
+The rules editor's endpoints add `412` (stale ETag), `422` (invalid rules), `428` (no ETag) and `503` (no config): see [above](#rules-editor-endpoints). The restore route adds `412` (not an archive previewed lately), `422` (a refused archive) and `428` (no `confirm`). The `error` names are fixed, whatever Python version runs the server: `413` is `Payload Too Large` and `422` is `Unprocessable Entity`, as in 0.10.x (Python 3.13 renamed them `Content Too Large` and `Unprocessable Content`), and `414` and `416`, if they ever reach the API, are `URI Too Long` and `Requested Range Not Satisfiable`. *(Changed in 0.11: `405` used to be an HTML page, and some `500`s carried the exception's text.)*

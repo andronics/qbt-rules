@@ -583,7 +583,8 @@ def test_build_services_schedules_backups_only_when_enabled(
     found = build_services(load_config(tmp_path / "config.yaml", env))
     try:
         assert found.scheduler is not None and found.scheduler.has_entries
-        assert [t["task"].name for t in found.scheduler._tasks] == ["backup"]  # type: ignore[attr-defined]  # the real Scheduler
+        names = [t["task"].name for t in found.scheduler._tasks]  # type: ignore[attr-defined]  # the real Scheduler
+        assert names == ["backup", "audit-prune"]
     finally:
         if found.close:
             found.close()
@@ -591,7 +592,10 @@ def test_build_services_schedules_backups_only_when_enabled(
         load_config(tmp_path / "config.yaml", {"QBT_RULES_STATE_DIR": str(tmp_path)})
     )
     try:
-        assert off.scheduler is not None and not off.scheduler.has_entries
+        assert off.scheduler is not None
+        # The audit log's pruning (audit.cleanup_after) is the one task left
+        names = [t["task"].name for t in off.scheduler._tasks]  # type: ignore[attr-defined]  # the real Scheduler
+        assert names == ["audit-prune"]
     finally:
         if off.close:
             off.close()
