@@ -71,3 +71,4 @@ the key form returns (keep `auth.key_login` true until OIDC is proven). Wiki: Se
 |---|---|
 | 2026-12-23 | Proposed |
 | 2026-12-23 | Approved by the user. The library choice is now record 0013. The HTTP routes are specified in record 0011. |
+| 2026-12-24 | Settled by the user: `auth.api_key_role` defaults to `admin`; sessions are not revoked on group removal (short lifetime); RP-initiated logout only. Groups: `qbtr-viewer`, `qbtr-operator`, `qbtr-editor`, `qbtr-admin`. |
