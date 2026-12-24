@@ -318,9 +318,12 @@ def test_a_preview_expires() -> None:
 
     previews = Previews(ttl=60)
     previews.add("a", "rules", now=0)
-    assert previews.scope("a", now=59) == "rules"
-    assert previews.scope("a", now=61) is None
-    assert previews.scope("b", now=1) is None
+    previews.add("a", "all", now=10)
+    assert previews.scopes("a", now=59) == {"rules", "all"}
+    assert previews.scopes("a", now=65) == {"all"}
+    assert previews.scopes("b", now=1) == set()
+    previews.discard("a")
+    assert previews.scopes("a", now=11) == set()
 
 
 def test_a_failed_restore_hides_server_paths(
@@ -385,3 +388,29 @@ def test_a_confirm_in_the_previewed_scope_restores(client: TestClient, archive: 
     )
     assert response.status_code == 200, response.text
     assert response.json()["scope"] == "all"
+
+
+def test_a_restore_uses_its_preview_up(client: TestClient, archive: bytes) -> None:
+    sha = _preview(client, archive).json()["sha256"]
+
+    def confirm() -> int:
+        response = client.post(
+            "/api/backup/restore", params={"confirm": sha}, content=archive, headers={**KEY, **GZIP}
+        )
+        return response.status_code
+
+    assert confirm() == 200
+    # A retry of the same call (after a timeout) restores nothing a second time
+    assert confirm() == 412
+
+
+def test_both_scopes_previewed_can_each_be_confirmed(client: TestClient, archive: bytes) -> None:
+    sha = _preview(client, archive, scope="rules").json()["sha256"]
+    _preview(client, archive, scope="all")
+    response = client.post(
+        "/api/backup/restore",
+        params={"confirm": sha, "scope": "rules"},
+        content=archive,
+        headers={**KEY, **GZIP},
+    )
+    assert response.status_code == 200, response.text

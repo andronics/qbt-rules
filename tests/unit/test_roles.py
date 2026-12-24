@@ -765,6 +765,14 @@ def test_the_plain_http_hint_trusts_a_proxys_forwarded_scheme(make: Make) -> Non
         assert "QBT_RULES_AUTH_SECURE_COOKIE" not in page, header
     page = client.get("/login?error=csrf", headers={"Forwarded": "for=1.2.3.4;proto=https"}).text
     assert "QBT_RULES_AUTH_SECURE_COOKIE" not in page
+    # A proxy that forwards plain http (or names it first) leaves the hint on
+    for headers in (
+        {"X-Forwarded-Proto": "http"},
+        {"X-Forwarded-Proto": "http, https"},
+        {"Forwarded": "for=1.2.3.4;proto=http"},
+    ):
+        page = client.get("/login?error=csrf", headers=headers).text
+        assert "QBT_RULES_AUTH_SECURE_COOKIE" in page, headers
 
 
 def test_the_plain_http_hint_only_says_what_is_true(make: Make) -> None:

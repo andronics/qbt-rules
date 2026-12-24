@@ -326,7 +326,8 @@ def _callback_url(request: Request) -> str:
 
 def _cookie_dropped(request: Request) -> bool:
     """Whether this browser would refuse the Secure session cookie: plain http to a host
-    browsers don't count as secure (localhost they do), with auth.secure_cookie on. Its
+    browsers don't count as secure (localhost they do), with auth.secure_cookie on, and no
+    proxy header saying TLS was ended in front (_forwarded_https). Its
     sign-in then fails the CSRF (or OIDC state) check, which is all the server sees."""
     from qbt_rules.config import LOCAL_HOSTS
 

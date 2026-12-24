@@ -16,7 +16,7 @@ up to ``backup.max_upload_mb``, and is two calls:
    428; with a sha256 that is not this archive's, or one this server has not previewed in the
    last PREVIEW_SECONDS (``Previews``), 412. So a restore is always of an archive that was
    previewed, here and lately (a restart forgets the previews: preview again), and in the
-   scope it was previewed in: another scope is 409.
+   scope it was previewed in: another scope is 409. A restore uses its preview up.
 
 The server's ``auth.session_secret`` (or ``session.key``) is outside the state database, so a
 restore keeps everyone's session, the restoring admin's included.
@@ -66,36 +66,44 @@ _MAX_PREVIEWS = 32
 
 
 class Previews:
-    """The archives previewed lately, by sha256, each with the scope it was previewed in: a
-    confirm must name one of them, in that scope. Previewing the same archive again (in any
-    scope) replaces its entry, so the latest preview is the one a confirm must match."""
+    """The archives previewed lately, by sha256 and scope: a confirm must name one of them, in
+    a scope it was previewed in. A restore uses its preview up, so resending the same confirm
+    (a retry after a timeout) restores nothing a second time."""
 
     def __init__(self, ttl: float = PREVIEW_SECONDS) -> None:
         self.ttl = ttl
         self._lock = threading.Lock()
-        self._seen: dict[str, tuple[float, str]] = {}
+        self._seen: dict[tuple[str, str], float] = {}
 
     def add(self, digest: str, scope: str, now: float | None = None) -> None:
         now = time.monotonic() if now is None else now
         with self._lock:
-            self._seen = {d: e for d, e in self._seen.items() if now - e[0] < self.ttl}
-            self._seen.pop(digest, None)
-            self._seen[digest] = (now, scope)
+            self._seen = {k: t for k, t in self._seen.items() if now - t < self.ttl}
+            self._seen.pop((digest, scope), None)
+            self._seen[(digest, scope)] = now
             while len(self._seen) > _MAX_PREVIEWS:
                 self._seen.pop(next(iter(self._seen)))
 
-    def scope(self, digest: str, now: float | None = None) -> str | None:
-        """The scope ``digest`` was last previewed in, or None: not previewed lately."""
+    def scopes(self, digest: str, now: float | None = None) -> set[str]:
+        """The scopes ``digest`` was previewed in lately (empty: not previewed lately)."""
         now = time.monotonic() if now is None else now
         with self._lock:
-            entry = self._seen.get(digest)
-            return entry[1] if entry is not None and now - entry[0] < self.ttl else None
+            return {sc for (d, sc), t in self._seen.items() if d == digest and now - t < self.ttl}
+
+    def discard(self, digest: str) -> None:
+        with self._lock:
+            self._seen = {k: t for k, t in self._seen.items() if k[0] != digest}
+
+
+_PREVIEWS_LOCK = threading.Lock()
 
 
 def _previews(request: Request) -> Previews:
-    found = getattr(request.app.state, "backup_previews", None)
-    if not isinstance(found, Previews):
-        found = request.app.state.backup_previews = Previews()
+    # create_app makes it; the lock covers an app built without it (two first requests at once)
+    with _PREVIEWS_LOCK:
+        found = getattr(request.app.state, "backup_previews", None)
+        if not isinstance(found, Previews):
+            found = request.app.state.backup_previews = Previews()
     return found
 
 
@@ -242,8 +250,8 @@ def _check_and_maybe_restore(
                 "Preview first: send the archive with ?preview=1, then again with "
                 "?confirm=<the preview's sha256>",
             )
-        previewed = _previews(request).scope(digest)
-        if confirm.strip().lower() != digest or previewed is None:
+        previewed = _previews(request).scopes(digest)
+        if confirm.strip().lower() != digest or not previewed:
             raise ApiError(
                 412,
                 "This archive was not previewed here in the last "
@@ -251,13 +259,14 @@ def _check_and_maybe_restore(
                 "preview it first",
                 {"sha256": digest},
             )
-        if previewed != scope:
+        if scope not in previewed:
             # What was shown is what may be done: scope all also replaces the audit log
+            listed = " or ".join(sorted(previewed))
             raise ApiError(
                 409,
-                f"This archive was previewed with scope {previewed}, not {scope}: confirm "
-                f"with scope={previewed}, or preview it again with scope={scope}",
-                {"sha256": digest, "previewed_scope": previewed},
+                f"This archive was previewed with scope {listed}, not {scope}: confirm with "
+                f"that scope, or preview it again with scope={scope}",
+                {"sha256": digest, "previewed_scope": sorted(previewed)},
             )
     try:
         state.check_schema()
@@ -276,6 +285,7 @@ def _check_and_maybe_restore(
                 backup_dir=config.backup_path,
                 source_name=f"upload sha256:{digest}",
             )
+            _previews(request).discard(digest)
     except BackupError as e:
         # A refusal names the scratch file; the caller knows it as "the archive"
         message = str(e).replace(str(upload), "the archive")
