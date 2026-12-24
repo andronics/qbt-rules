@@ -38,6 +38,12 @@ class TestRedactKey:
             ("/api/jobs?monkey=banana", "/api/jobs?monkey=banana"),
             ("/api/jobs?key=", "/api/jobs?key=[REDACTED]"),
             ("/api/jobs", "/api/jobs"),
+            # The OIDC callback's code and state (record 0010)
+            (
+                "/auth/callback?code=abc&state=xyz",
+                "/auth/callback?code=[REDACTED]&state=[REDACTED]",
+            ),
+            ("/api/jobs?status=pending", "/api/jobs?status=pending"),
         ],
     )
     def test_redacts_only_the_key(self, url: str, expected: str) -> None:

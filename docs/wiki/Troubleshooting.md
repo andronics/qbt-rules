@@ -153,13 +153,48 @@ The image's healthcheck runs `qbt-rules health`, which reads the config as the s
 
 Expected, once: the dashboard's session cookie changed (it's now `qbt_rules_session`, signed by the server's session middleware), so a 0.10.x login isn't recognised. Log in again with the API key.
 
+### Signed out after the roles upgrade
+
+Expected, once: the session cookie is now signed with its own key (`auth.session_secret`, or `session.key` in the state directory), no longer one derived from the API key, so every earlier sign-in ends. Sign in again. It also happens when `session.key` is lost (a new state volume, a restore onto a fresh one) or can't be written: the log then says "sessions end at every restart"; make the state directory writable or set `auth.session_secret`.
+
+### Setting up sign-in with authentik
+
+In authentik (the steps name its admin interface; other providers have the same pieces):
+
+1. **Groups:** create `qbtr-viewer`, `qbtr-operator`, `qbtr-editor` and `qbtr-admin` (Directory, Groups) and add people. Each role includes the ones before it, so a person needs one group.
+2. **Provider:** Applications, Providers, create an **OAuth2/OpenID Provider**: client type **Confidential**; **Redirect URIs** `https://<your host>/<prefix>/auth/callback` (strict), exactly the URL the browser comes back to; signing key: a certificate (RS256) or an EC key (ES256), never none; scopes: the default `openid`, `email` and `profile` mappings. authentik's `profile` mapping puts the user's `groups` in the ID token; there is no separate `groups` scope there, and qbt-rules asks for `groups` anyway (harmless, for providers that have one).
+3. **Application:** create one using that provider; its slug is in the issuer URL.
+4. **qbt-rules:** set `QBT_RULES_OIDC_ISSUER` to the provider's **OpenID Configuration Issuer** (`https://<authentik>/application/o/<slug>/`), `QBT_RULES_OIDC_CLIENT_ID`, `QBT_RULES_OIDC_CLIENT_SECRET_FILE` (the client secret, in a file), and `QBT_RULES_OIDC_GROUP_ROLES=qbtr-viewer=viewer,qbtr-operator=operator,qbtr-editor=editor,qbtr-admin=admin`. Restart, open `/login`, and use **Sign in with your identity provider**. Keep `auth.key_login` on until it works.
+
+Behind a proxy that strips a path prefix, or terminates TLS without passing `X-Forwarded-Proto` to uvicorn, the server can't work out its own callback URL: set `QBT_RULES_OIDC_REDIRECT_URL` to the one you registered.
+
+### OIDC sign-in fails
+
+The sign-in page says it didn't work; the server log has one line saying why ("OIDC sign-in refused: ...", or "could not start"), and `GET /api/audit` an `auth.login_failed` entry with the reason. Never a token or the secret. By the reason:
+
+- **The sign-in button is missing**: OIDC is off. `GET /api/health` lists why under `config_problems` (an unknown role in `oidc.group_roles`, a non-https issuer, no client ID, no group mapped).
+- **"Could not read the provider's discovery document"**: the server can't reach the issuer URL (DNS, a firewall, TLS), or it isn't the issuer. `curl <issuer>/.well-known/openid-configuration` from the server's container.
+- **"names another issuer"** or **"from another issuer (iss)"**: `oidc.issuer` differs from the provider's own. Copy it from authentik's provider page, trailing slash and all.
+- **"for another client (aud)"**: `oidc.client_id` is not this provider's client ID.
+- **"The token endpoint refused the code (HTTP 400/401)"**: a wrong client secret, or a redirect URI that differs from the registered one (see `oidc.redirect_url`).
+- **"algorithm is not allowed"**: the provider signs with something other than RS256 or ES256 (authentik with no signing key signs HS256): give the provider a signing key.
+- **"has expired"**: the server's or the provider's clock is off by more than a minute.
+- **"state does not match"**, **"No sign-in was started"** or **"took too long"**: the sign-in started in another browser or tab, took over 10 minutes, or the cookie was blocked; start again from `/login`.
+- **"Your account is in no group that has a role here"**: the user is in none of the groups in `oidc.group_roles`, or the ID token carries no `groups` claim (check the `profile` scope mapping, or set `oidc.group_claim` to the claim your provider uses).
+
+Locked out? With `auth.key_login` on, the API-key form on `/login` always works. If it's off, set `QBT_RULES_AUTH_KEY_LOGIN=true` in the environment (never in a database or the dashboard) and restart.
+
+### `403` where it used to work
+
+Since roles, every route needs a role. `GET /api/me` shows yours. The API key's role is `auth.api_key_role` (`admin` by default); a webhook given a key whose role was lowered to `viewer` can no longer queue jobs (`operator`).
+
 ### `docker stop` takes 10 seconds
 
 0.10.x ignored SIGTERM, so Docker waited and then killed it. 0.11 stops within a few seconds: it finishes the request in flight, gives a running job a few seconds, and joins the worker and scheduler threads. If it still takes the full timeout, check `docker logs` for "did not stop in time".
 
 ### Every API request answers `503 No API key is configured`
 
-The server started without `server.api_key` (or with the 0.10.x placeholder key, which is public and so ignored). `/api/health` lists it under `config_problems`. Set `QBT_RULES_SERVER_API_KEY_FILE` (or `QBT_RULES_SERVER_API_KEY`) and restart.
+While OIDC sign-in is off too: the server started without `server.api_key` (or with the 0.10.x placeholder key, which is public and so ignored). `/api/health` lists it under `config_problems`. Set `QBT_RULES_SERVER_API_KEY_FILE` (or `QBT_RULES_SERVER_API_KEY`) and restart.
 
 ### `PUID and PGID must be numeric`
 

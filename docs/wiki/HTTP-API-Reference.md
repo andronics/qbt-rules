@@ -16,6 +16,7 @@ Generated from the code: don't edit the table, run `uv run scripts/gen-wiki.py`.
 | Method | Path | Summary |
 |---|---|---|
 | `GET` | `/api/analysis/refs` | Where refs are used, unused, copied inline or repeated, and the order check |
+| `GET` | `/api/audit` | The audit log, newest first |
 | `GET` | `/api/config/source` | config.yaml as text, read-only, with credentials masked |
 | `GET` | `/api/contexts` | The contexts rules and the schedule refer to |
 | `POST` | `/api/execute` | Queue a job |
@@ -23,6 +24,7 @@ Generated from the code: don't edit the table, run `uv run scripts/gen-wiki.py`.
 | `GET` | `/api/jobs` | List jobs, newest first |
 | `DELETE` | `/api/jobs/{job_id}` | Cancel a pending job |
 | `GET` | `/api/jobs/{job_id}` | One job |
+| `GET` | `/api/me` | Who is asking: sub, name, role and the session's CSRF token |
 | `GET` | `/api/refs` | Every reusable ref, raw and resolved |
 | `GET` | `/api/refs/{kind}/{name}` | One reusable ref, raw and resolved |
 | `GET` | `/api/rules` | The ruleset as JSON, raw and resolved |
@@ -41,13 +43,16 @@ Generated from the code: don't edit the table, run `uv run scripts/gen-wiki.py`.
 | `GET` | `/readyz` | Readiness: able to serve requests |
 <!-- generated:end http-api -->
 
-What each route needs (see [Authentication](#authentication)):
+What each route needs (see [Authentication](#authentication)): the least role, from the API key (its role is `auth.api_key_role`, `admin` by default) or a signed-in session. Each role can do what the ones before it can.
 
-| Auth | Routes |
+| Role | Routes |
 |------|--------|
-| none | `GET /healthz`, `GET /readyz`, `GET /api/health`, `GET /api/version` |
-| key only | `DELETE /api/jobs/{job_id}`, `GET /metrics` |
-| key or session | every other `/api/*` route (including `GET /api/jobs` and `GET /api/stats`, which a browser session may read), and the dashboard pages |
+| none | `GET /healthz`, `GET /readyz`, `GET /api/health`, `GET /api/version`; the sign-in routes `/login`, `GET /login/oidc`, `GET /auth/callback`, `POST /logout` (not in the schema) |
+| the key only | `GET /metrics` (never a session) |
+| viewer | every `GET` under `/api` below not named otherwise, `POST /api/rules/validate`, `GET /api/me`, and the dashboard pages |
+| operator | `POST /api/execute`, `DELETE /api/jobs/{job_id}`, and starting a job from the Jobs page |
+| editor | `PUT /api/rules/source` |
+| admin | `GET /api/config/source` (the redacted `config.yaml`), `GET /api/audit` |
 
 ### Probes
 
@@ -262,23 +267,43 @@ The dashboard's rules editor (`/rules/edit`) is a static page; everything it sho
 
 They answer `503` when the server was started without a config to edit.
 
-There are no backup routes yet: record 0011's `POST /api/backup` and `POST /api/backup/restore` are admin-only, and come with the roles of record 0010. Until then, back up and restore with the CLI's [`qbt-rules backup`](CLI-Reference) commands.
+There are no backup routes yet: record 0011's `POST /api/backup` and `POST /api/backup/restore` will be admin-only. Until then, back up and restore with the CLI's [`qbt-rules backup`](CLI-Reference) commands.
+
+### GET /api/me
+
+Who is asking, for a page that shows the user and hides what the role can't do. Any role.
+
+```json
+{"csrf": "<the session's X-CSRF-Token>", "name": "Ann Example", "role": "editor", "sub": "<the provider's subject>", "via": "oidc"}
+```
+
+`via` is `oidc` (an OIDC sign-in), `key` (a key-form sign-in) or `api-key` (the key on this request, whose `sub` is `api-key` and `csrf` null). Sent with `Cache-Control: no-store`.
+
+### GET /api/audit
+
+The audit log, newest first: every sign-in, failed sign-in, sign-in refused for having no role, sign-out, request refused for its role, and write, plus the CLI's restores. Admin only. `?limit=` (default 50, at most 200) and `?offset=`.
+
+```json
+{"entries": [{"action": "http.write", "actor": "<sub>", "created_at": "2026-12-24T10:00:00+00:00", "detail": {"role": "operator", "status": 202}, "id": 7, "target": "POST /api/execute"}], "limit": 50, "offset": 0, "total": 7}
+```
+
+`actor` is the OIDC `sub`, `api-key:api-key` (the key on the request), `api-key:key` (a key-form sign-in) or `anonymous`. `action` is `auth.login`, `auth.login_failed`, `auth.login_denied`, `auth.logout`, `auth.denied` (`detail.needs` the role it needed), `http.write` (`detail.status` the answer), or a command's (`backup.restore`). `target` is the method and route. No entry holds a key, token, code or secret. `503` on a server without a state database.
 
 ## Authentication
 
-Every endpoint except the probes (`/healthz`, `/readyz`, `/api/health`) and `/api/version` requires the API key, via either:
+The API key is a service identity, for the CLI, scripts and webhooks: send it as a header (preferred) or a query parameter.
 
 ```bash
-# Query parameter
-curl "http://localhost:5000/api/execute?context=nightly&key=YOUR_KEY"
-
-# Header (equivalent, keeps the key out of logs/URLs)
+# Header (keeps the key out of logs and URLs)
 curl -X POST -H "X-API-Key: YOUR_KEY" "http://localhost:5000/api/execute?context=nightly"
+
+# Query parameter
+curl -X POST "http://localhost:5000/api/execute?context=nightly&key=YOUR_KEY"
 ```
 
-A missing or incorrect key returns `401 Unauthorized`, and a server with no key configured returns `503` — see [Security](Security#api-authentication) for key management guidance. The key is compared in constant time, and the access log replaces any `key=` in a URL with `[REDACTED]`.
+Its role is `auth.api_key_role` (`admin` by default, which is what the key could always do). A missing or wrong key is `401 Unauthorized`; a key whose role is too low for the route is `403`; a server with no key configured answers `503` to a key (and to everything, while OIDC sign-in is off too). The key is compared in constant time, and the access log replaces any `key=` in a URL with `[REDACTED]`. A wrong key is a `401` even with a session.
 
-The dashboard's login form (`/login`) exchanges the key for a session cookie, `qbt_rules_session`. Every endpoint marked "key or session" above also accepts that session, so the dashboard's own pages can call them; a state-changing request (`POST`, `PUT`, `DELETE`) riding on a session must also send the page's `X-CSRF-Token` header, or it gets `403`. A wrong key is a `401` even with a session. Scripts that send the key are unaffected. *(Changed in 0.11: the session moved to the server's session middleware, so a 0.10.x login is dropped once on upgrade.)*
+A browser signs in on the dashboard (`/login`), with OIDC or the key form, and gets the session cookie `qbt_rules_session`, which carries its `sub`, `name` and `role` ([Security](Security#sign-in-and-roles)). Every route above accepts that session, except `/metrics`. A state-changing request (`POST`, `PUT`, `DELETE`) riding on a session must also send the page's `X-CSRF-Token` header (`GET /api/me` gives it), or it gets `403`. *(Changed with sign-in roles, record 0010: roles, and the session's own signing key, so every earlier sign-in ends once on upgrade. A session may now cancel a job and start one.)*
 
 ## Errors
 

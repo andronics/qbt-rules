@@ -9,11 +9,13 @@ Links. Every URL a page or a redirect carries is relative to the page it is on
 or an ingress that serves it under a path prefix (``/qbt/`` -> ``/``), with or without a
 configured root path: the browser resolves ``../jobs`` against wherever it really is.
 
-Auth. A page needs the login session. Without one it redirects to the login form, carrying
-the page as ``?next=`` (an app path, sanitised to a same-origin path). A valid ``?key=`` on a
-page URL logs the browser in and redirects to the same URL without ``key=``, so the key
-doesn't stay in the address bar or the history; an ``X-API-Key`` header logs in and serves the
-page. The login form posts the key in its body, with the session's CSRF token.
+Auth (record 0010, auth.py). A page needs a signed-in session with at least the viewer role;
+starting a job needs operator. Without a session it redirects to the sign-in page, carrying the
+page as ``?next=`` (an app path, sanitised to a same-origin path). The sign-in page offers
+OIDC (``/login/oidc``, then the provider, then ``/auth/callback``) when configured, and the
+API-key form while ``auth.key_login`` is on; a valid ``?key=`` on a page URL signs the browser
+in and redirects to the same URL without ``key=``, and an ``X-API-Key`` header signs in and
+serves the page. Forms post with the session's CSRF token; ``POST /logout`` ends the session.
 
 /metrics renders the app's interpose Registry (metrics.py). It needs the API key, as
 ``X-API-Key`` or ``?key=``, never the login session; it answers 404 while metrics.enabled is off.
@@ -23,7 +25,6 @@ from __future__ import annotations
 
 import logging
 import re
-import secrets
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -34,8 +35,10 @@ from fastapi import Depends, FastAPI, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from starlette.concurrency import run_in_threadpool
 
-from qbt_rules import __version__, api, metrics, sessions
+from qbt_rules import __version__, api, auth, metrics, oidc, sessions
+from qbt_rules.config import ROLES
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +50,15 @@ STATIC_DIR = PACKAGE_DIR / "static"
 LOGIN_ERRORS = {
     "1": "Invalid API key.",
     "csrf": "The sign-in form expired. Try again.",
+    "off": "Signing in with the API key is turned off (auth.key_login).",
+    "sso": "Signing in with the identity provider did not work. Try again (the log says why).",
+    "sso_off": "Signing in with the identity provider is not configured.",
+    "nogroup": "Your account is in no group that has a role here. Ask an admin to add you.",
 }
+# The session key of an OIDC sign-in in progress (oidc.Provider.begin's pending state)
+OIDC_PENDING = "oidc_pending"
+# Sign-ins started and not finished that one browser keeps (one per tab)
+MAX_PENDING = 3
 
 
 # -- Links -----------------------------------------------------------------------------------------
@@ -72,14 +83,14 @@ def relative_url(from_path: str, to_path: str, query: str = "") -> str:
     return f"{url}?{query}" if query else url
 
 
-def _query(params: dict[str, Any] | None) -> str:
+def query_string(params: dict[str, Any] | None) -> str:
     """A query string from ``params``, leaving out the ones that are None."""
     return urlencode({k: v for k, v in (params or {}).items() if v is not None}, doseq=True)
 
 
 def href(request: Request, name: str, query: dict[str, Any] | None = None, **path: Any) -> str:
     """The route ``name``'s URL, relative to this request's page (the templates' ``href``)."""
-    return relative_url(request.url.path, request.url_for(name, **path).path, _query(query))
+    return relative_url(request.url.path, request.url_for(name, **path).path, query_string(query))
 
 
 def app_path(request: Request) -> str:
@@ -113,7 +124,7 @@ def sanitize_next(next_url: str | None) -> str:
     return path + (f"?{query}" if query else "")
 
 
-def _without_key(request: Request) -> str:
+def without_key(request: Request) -> str:
     """This request's query string with every ``key=`` removed."""
     return urlencode([(k, v) for k, v in request.query_params.multi_items() if k != "key"])
 
@@ -164,6 +175,12 @@ def _timeago(value: datetime | str | None) -> str:
     return "just now"
 
 
+def csp_nonce(request: Request) -> str:
+    """This response's Content-Security-Policy nonce (api.SecurityHeaders): every inline
+    ``<script>`` carries it, or the browser refuses to run it."""
+    return str(request.scope.get(api.CSP_NONCE_SCOPE, ""))
+
+
 def _template_globals(request: Request) -> dict[str, Any]:
     """What every template can use, besides its own context.
 
@@ -178,8 +195,17 @@ def _template_globals(request: Request) -> dict[str, Any]:
     def static_href(path: str, versioned: bool = True) -> str:
         return href(request, "static", {"v": __version__} if versioned else None, path=path)
 
+    def can(minimum: str) -> bool:
+        """Whether the signed-in user's role reaches ``minimum``: the page hides what it
+        can't do; the server refuses it anyway."""
+        who = auth.current(request)
+        return who is not None and auth.at_least(who.role, minimum)
+
     return {
         "version": __version__,
+        "user": auth.current(request),
+        "can": can,
+        "csp_nonce": lambda: csp_nonce(request),
         "csrf_token": lambda: sessions.csrf_token(request.session),
         "href": page_href,
         "static_href": static_href,
@@ -209,47 +235,9 @@ class Static(StaticFiles):
 
 # -- Auth ------------------------------------------------------------------------------------------
 
-
-class LoginRedirect(Exception):
-    """Raised by ``require_login``: answer with this redirect instead of the page."""
-
-    def __init__(self, response: RedirectResponse) -> None:
-        super().__init__("login required")
-        self.response = response
-
-
-def _key_matches(request: Request, key: str | None) -> bool:
-    configured: str = request.app.state.api_key
-    return bool(key and configured and secrets.compare_digest(key, configured))
-
-
-def require_login(request: Request) -> None:
-    """A page's auth: the login session, or the API key once (which starts a session).
-
-    - ``?key=`` that matches: log in, and redirect to this URL without ``key=``.
-    - ``X-API-Key`` that matches: log in and serve the page.
-    - A session (and an API key configured): serve the page.
-    - Otherwise: redirect to the login form with ``?next=`` this page (and ``error=1`` when a
-      key was sent but was wrong). With no API key configured, the form says so.
-
-    A 503 before anything else while the app is starting, as for the JSON routes.
-    """
-    api.services(request)
-    query_key = request.query_params.get("key")
-    key = query_key or request.headers.get("X-API-Key")
-    if _key_matches(request, key):
-        sessions.log_in(request.session)
-        if query_key:
-            raise LoginRedirect(redirect(request, app_path(request), _without_key(request)))
-        return
-    if request.app.state.api_key and sessions.is_logged_in(request.session):
-        return
-    rest = _without_key(request)
-    login = {"next": app_path(request) + (f"?{rest}" if rest else ""), "error": 1 if key else None}
-    raise LoginRedirect(redirect(request, "/login", _query(login)))
-
-
-Page = [Depends(require_login)]
+# Every page needs a signed-in viewer (auth.require_role); a page action names its own role
+Page = [Depends(auth.require_role("viewer", page=True))]
+OperatorPage = [Depends(auth.require_role("operator", page=True))]
 
 
 # -- Routes ----------------------------------------------------------------------------------------
@@ -323,26 +311,56 @@ def configured_contexts(found: api.Services) -> list[str]:
     return sorted(names)
 
 
+def _sign_in_next(request: Request, next_url: str) -> RedirectResponse:
+    # 302, as the key form always answered: a browser GETs the page either way
+    path, _, rest = next_url.partition("?")
+    return redirect(request, path, rest)
+
+
+def _callback_url(request: Request) -> str:
+    """The redirect URI the provider sends the browser back to: oidc.redirect_url, or this
+    server's /auth/callback as the request sees it (root path and forwarded scheme included)."""
+    configured: str = request.app.state.config.oidc_redirect_url
+    return configured or str(request.url_for("auth_callback"))
+
+
+def provider(request: Request) -> oidc.Provider | None:
+    found: oidc.Provider | None = request.app.state.oidc
+    return found
+
+
 def register(app: FastAPI, metrics_on: bool) -> None:
-    """Add the dashboard's pages, the login form, /static and (when on) /metrics to ``app``."""
+    """Add the dashboard's pages, the sign-in routes, /static and (when on) /metrics to ``app``."""
 
     async def login_redirect(request: Request, exc: Exception) -> Response:
-        assert isinstance(exc, LoginRedirect)  # noqa: S101  registered for it only
+        assert isinstance(exc, auth.LoginRedirect)  # noqa: S101  registered for it only
         return exc.response
 
-    app.add_exception_handler(LoginRedirect, login_redirect)
+    async def page_forbidden(request: Request, exc: Exception) -> Response:
+        assert isinstance(exc, auth.PageForbidden)  # noqa: S101  registered for it only
+        return render(
+            request, "forbidden.html", status_code=403, minimum=exc.minimum, role=exc.role
+        )
+
+    app.add_exception_handler(auth.LoginRedirect, login_redirect)
+    app.add_exception_handler(auth.PageForbidden, page_forbidden)
     app.mount("/static", Static(directory=STATIC_DIR), name="static")
 
     @app.get("/login", include_in_schema=False)
     def login(request: Request) -> Response:
-        """The sign-in form: the API key, posted in the body (never in a URL)."""
+        """The sign-in page: OIDC when configured, and the API-key form while auth.key_login
+        is on (the key posted in the body, never in a URL)."""
         error = request.query_params.get("error")
+        config = request.app.state.config
         return render(
             request,
             "login.html",
             next=sanitize_next(request.query_params.get("next")),
             error=LOGIN_ERRORS.get(error or "", LOGIN_ERRORS["1"] if error else None),
-            no_api_key=not request.app.state.api_key,
+            key_login=config.key_login,
+            oidc_on=provider(request) is not None,
+            no_api_key=config.key_login and not request.app.state.api_key,
+            signed_out=request.query_params.get("signed_out") == "1",
         )
 
     @app.post("/login", include_in_schema=False)
@@ -350,15 +368,92 @@ def register(app: FastAPI, metrics_on: bool) -> None:
         """Check the CSRF token and the key, then start the session and go to ``next``."""
         form = await _form(request)
         next_url = sanitize_next(form.get("next"))
+        if not request.app.state.config.key_login:
+            return redirect(request, "/login", query_string({"next": next_url, "error": "off"}))
         if not sessions.csrf_ok(request.session, form.get("csrf_token")):
-            return redirect(request, "/login", _query({"next": next_url, "error": "csrf"}))
-        if not _key_matches(request, form.get("key")):
-            return redirect(request, "/login", _query({"next": next_url, "error": 1}))
+            return redirect(request, "/login", query_string({"next": next_url, "error": "csrf"}))
+        if not auth.key_matches(request, form.get("key")):
+            await run_in_threadpool(auth.audit_failure, request, reason="wrong API key")
+            return redirect(request, "/login", query_string({"next": next_url, "error": 1}))
         # A fresh session (and CSRF token) for the signed-in browser
-        request.session.clear()
-        sessions.log_in(request.session)
-        path, _, query = next_url.partition("?")
-        return redirect(request, path, query)
+        await run_in_threadpool(auth.start_key_session, request)
+        return _sign_in_next(request, next_url)
+
+    @app.get("/login/oidc", include_in_schema=False)
+    def login_oidc(request: Request) -> Response:
+        """Start an OIDC sign-in: keep state, nonce and the PKCE verifier in the session, then
+        send the browser to the provider."""
+        next_url = sanitize_next(request.query_params.get("next"))
+        found = provider(request)
+        if found is None:
+            return redirect(request, "/login", query_string({"next": next_url, "error": "sso_off"}))
+        try:
+            url, pending = found.begin(_callback_url(request))
+        except oidc.OIDCError as e:
+            logger.warning(f"OIDC sign-in could not start: {e}")
+            return redirect(request, "/login", query_string({"next": next_url, "error": "sso"}))
+        # Keyed by state, so a sign-in started in a second tab doesn't break the first
+        waiting = request.session.get(OIDC_PENDING)
+        waiting = dict(waiting) if isinstance(waiting, dict) else {}
+        waiting[pending["state"]] = {**pending, "next": next_url}
+        request.session[OIDC_PENDING] = dict(list(waiting.items())[-MAX_PENDING:])
+        # The one absolute redirect: to the provider, which is elsewhere by definition
+        return RedirectResponse(url, status_code=302)
+
+    @app.get("/auth/callback", include_in_schema=False)
+    def auth_callback(request: Request) -> Response:
+        """The provider's redirect back: verify, map the groups to a role, start the session."""
+        waiting = request.session.get(OIDC_PENDING)
+        waiting = dict(waiting) if isinstance(waiting, dict) else {}
+        # Each pending sign-in is used once, whatever the outcome
+        pending = waiting.pop(request.query_params.get("state") or "", None)
+        request.session[OIDC_PENDING] = waiting
+        next_url = sanitize_next(pending.get("next") if isinstance(pending, dict) else None)
+        found = provider(request)
+        if found is None:
+            return redirect(request, "/login", query_string({"next": next_url, "error": "sso_off"}))
+        config = request.app.state.config
+        try:
+            claims = found.finish(pending, dict(request.query_params))
+        except oidc.OIDCError as e:
+            logger.warning(f"OIDC sign-in refused: {e}")
+            auth.audit_failure(request, via="oidc", reason=str(e))
+            return redirect(request, "/login", query_string({"next": next_url, "error": "sso"}))
+        sub, name = str(claims["sub"]), oidc.display_name(claims)
+        groups = oidc.groups_of(claims, config.oidc_group_claim)
+        role = oidc.role_for(groups, config.oidc_group_roles, ROLES)
+        if role is None:
+            who = auth.Identity(sub=sub, name=name, role="", via=sessions.VIA_OIDC)
+            auth.audit(request, "auth.login_denied", who, reason="no group with a role")
+            return redirect(request, "/login", query_string({"next": next_url, "error": "nogroup"}))
+        user = sessions.User(sub=sub, name=name, role=role, via=sessions.VIA_OIDC)
+        sessions.log_in(request.session, user, config.session_hours * 3600)
+        if waiting:  # other tabs' sign-ins, still to finish in this browser
+            request.session[OIDC_PENDING] = waiting
+        auth.audit(request, "auth.login", auth.identity_of(user), via="oidc")
+        return _sign_in_next(request, next_url)
+
+    @app.post("/logout", include_in_schema=False)
+    async def logout(request: Request) -> Response:
+        """End the session (with the form's CSRF token), then, after an OIDC sign-in, send the
+        browser to the provider's end-session endpoint (RP-initiated logout only)."""
+        form = await _form(request)
+        if not sessions.csrf_ok(request.session, form.get("csrf_token")):
+            response = redirect(request, "/")
+            response.status_code = 303
+            return response
+        user = auth.session_user(request)
+        sessions.log_out(request.session)
+        if user is not None:
+            await run_in_threadpool(auth.audit, request, "auth.logout", auth.identity_of(user))
+        found = provider(request)
+        if user is not None and user.via == sessions.VIA_OIDC and found is not None:
+            end = await run_in_threadpool(found.end_session_url)
+            if end:
+                return RedirectResponse(end, status_code=303)
+        response = redirect(request, "/login", "signed_out=1")
+        response.status_code = 303
+        return response
 
     @app.get("/", dependencies=Page, include_in_schema=False)
     def dashboard_overview(request: Request) -> Response:
@@ -410,7 +505,7 @@ def register(app: FastAPI, metrics_on: bool) -> None:
         """Paginated job list, optionally filtered by status, with the start-a-job form"""
         return jobs_page(request)
 
-    @app.post("/jobs", dependencies=Page, include_in_schema=False)
+    @app.post("/jobs", dependencies=OperatorPage, include_in_schema=False)
     async def dashboard_start_job(request: Request) -> Response:
         """Queue a job for one of the configured contexts, then show it.
 
@@ -488,7 +583,10 @@ def register(app: FastAPI, metrics_on: bool) -> None:
         tags=["meta"],
         response_class=Response,
         # In this order: off is a 404 whatever the key, as if the route didn't exist
-        dependencies=[Depends(metrics_enabled), *api.KeyOnly],
+        dependencies=[
+            Depends(metrics_enabled),
+            Depends(auth.require_role("viewer", key_only=True)),
+        ],
         responses={
             200: {"content": {metrics.CONTENT_TYPE: {}}, "description": "The metrics"},
             **api.error_responses(404),

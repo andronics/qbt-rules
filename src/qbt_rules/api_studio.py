@@ -3,9 +3,8 @@ the refs, the analysis of them, the daily rollup and the contexts.
 
 Registered after api_rules.py's router (api.create_app), so its fixed paths (``/api/rules/
 source``, ``catalog``, ``history``, and the ones record 0011 adds later) win over
-``/api/rules/{rule_id}``. Every route here is readable by the API key or a session (role V
-in record 0010); roles do not exist yet, so a ``require_role`` dependency can replace
-``KeyOrSession`` on ``router`` when they do. A rule id is any non-empty string to the
+``/api/rules/{rule_id}``. Every route here is a read: the viewer role (records 0010, 0011),
+by the API key or a session. A rule id is any non-empty string to the
 validator, so an id holding ``/`` cannot be addressed by ``{rule_id}``.
 """
 
@@ -23,14 +22,14 @@ from qbt_rules.api import (
     AUTH_ERRORS,
     ApiError,
     CompatJSONResponse,
-    KeyOrSession,
+    Viewer,
     error_responses,
     services,
 )
 from qbt_rules.resolver import RuleResolver
 from qbt_rules.state import ROLLUP_BY, StateDB
 
-router = APIRouter(tags=["studio"], dependencies=KeyOrSession)
+router = APIRouter(tags=["studio"], dependencies=Viewer)
 
 MAX_STATS_DAYS = 366
 DEFAULT_STATS_DAYS = 30
