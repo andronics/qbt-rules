@@ -7,6 +7,35 @@ or PR title instead. See the wiki's Release-Process page.
 Releases up to 0.10.2 were written by the old tag-push release workflow, in the
 [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) format.
 
+## [0.11.7](https://github.com/andronics/qbt-rules/compare/v0.11.6...v0.11.7) (2026-12-24)
+
+
+### ✨ Features
+
+* backup archives of the state database, with create, list, verify and restore ([#113](https://github.com/andronics/qbt-rules/issues/113)) ([0695810](https://github.com/andronics/qbt-rules/commit/0695810b6a59cad7f35a577e4c2dde15895dd8d4))
+* backup download and restore routes, audit pruning, a Secure session cookie and the phase 5 leftovers ([#123](https://github.com/andronics/qbt-rules/issues/123)) ([af27c5c](https://github.com/andronics/qbt-rules/commit/af27c5c2b977844504995ed3d6ea9404ad0729fd))
+* daily rollup and read routes for the Studio (phase 6) ([#112](https://github.com/andronics/qbt-rules/issues/112)) ([63d3ea4](https://github.com/andronics/qbt-rules/commit/63d3ea4c95af2b6e639b1f28b10933559aa3c513))
+* replace interpose with the settings and secret libraries (record 0015, step a) ([#120](https://github.com/andronics/qbt-rules/issues/120)) ([1920a2a](https://github.com/andronics/qbt-rules/commit/1920a2a5f1c3cf37a4de831998a7a892b6db7d49))
+* rules in a state database with revisions, a one-time rules.yml import and rules export/import ([#109](https://github.com/andronics/qbt-rules/issues/109)) ([d34bd7d](https://github.com/andronics/qbt-rules/commit/d34bd7da6097a67ec5528632b6a7260495264562))
+* sign-in with OIDC and roles on every route ([#117](https://github.com/andronics/qbt-rules/issues/117)) ([09add44](https://github.com/andronics/qbt-rules/commit/09add4458522e3740d82ae4fa4a1a0d4eae9c0f5))
+* stored settings in the state database, with the admin settings routes (record 0009, point 5) ([#125](https://github.com/andronics/qbt-rules/issues/125)) ([98d4cf7](https://github.com/andronics/qbt-rules/commit/98d4cf784bc2a5c64d2a11c510153b097ce2ea36))
+* vars and the schedule in the state database, with live schedule reload ([#116](https://github.com/andronics/qbt-rules/issues/116)) ([5d8995a](https://github.com/andronics/qbt-rules/commit/5d8995af218a9e67cf25e7b2d829018a2f9d5887))
+
+
+### 🐛 Bug Fixes
+
+* a restore confirm keeps the previewed scope and is used once; a true plain-http note behind a proxy ([#124](https://github.com/andronics/qbt-rules/issues/124)) ([0e4f766](https://github.com/andronics/qbt-rules/commit/0e4f766ed26612f703874ad37a1d6ffb0c21a2dc))
+* ref analysis counts a hyphenated whole-value variable as used; test the rollup outlives queue cleanup ([#115](https://github.com/andronics/qbt-rules/issues/115)) ([8856ab0](https://github.com/andronics/qbt-rules/commit/8856ab0a9bce62a07dc94bbad20a3dd6a77ce79f))
+
+
+### 📚 Documentation
+
+* approve design record 0015 (replace interpose with settings and secret) ([#119](https://github.com/andronics/qbt-rules/issues/119)) ([2e826ab](https://github.com/andronics/qbt-rules/commit/2e826ab38318719d29950325211fd360da413cc8))
+* approve design records 0011-0014 and settle the settings-layer wrapper ([#111](https://github.com/andronics/qbt-rules/issues/111)) ([9e4394f](https://github.com/andronics/qbt-rules/commit/9e4394f0795c9949d601b785772caf8d92225df3))
+* correct record 0015 on the Dependabot ignore entry ([#121](https://github.com/andronics/qbt-rules/issues/121)) ([3e3d9ea](https://github.com/andronics/qbt-rules/commit/3e3d9ea2cec17c831fe7daee582d52141af52cb6))
+* propose design records 0008-0014 for the web UI Studio, database state, OIDC ([#107](https://github.com/andronics/qbt-rules/issues/107)) ([da9d949](https://github.com/andronics/qbt-rules/commit/da9d949377b554a96bd485f75cf1a488848aaf7a))
+* refresh TODO.md for the UI records and keep the live log idea ([#118](https://github.com/andronics/qbt-rules/issues/118)) ([0a24448](https://github.com/andronics/qbt-rules/commit/0a24448a15aa78ea9cfab89346856a38be752726))
+
 ## [0.11.6](https://github.com/andronics/qbt-rules/compare/v0.11.5...v0.11.6) (2026-12-19)
 
 
