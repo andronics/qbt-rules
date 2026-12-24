@@ -237,9 +237,25 @@ def test_an_upgrade_imports_the_schedule_into_the_existing_rules(tmp_path: Path)
     assert db.revisions()[0]["source"] == "import"
 
 
-def test_without_rules_yml_the_schedule_is_still_imported(tmp_path: Path) -> None:
+def test_without_rules_yml_the_schedule_is_not_imported_and_the_file_serves(
+    tmp_path: Path,
+) -> None:
     db = _open(tmp_path)
-    assert db.load() == {"rules": [], "schedule": SCHEDULE}
+    assert db.is_empty()
+    assert db.audit_entries() == []
+    settings = _settings(tmp_path, CONFIG)
+    assert Config(settings).schedule == SCHEDULE
+
+
+def test_a_rules_yml_added_on_a_later_start_is_imported_with_the_schedule(
+    tmp_path: Path,
+) -> None:
+    assert _open(tmp_path).is_empty()
+    (tmp_path / "rules.yml").write_text(RULES, encoding="utf-8")
+    db = _open(tmp_path)
+    assert db.revision() == 1
+    assert db.load() == _parsed(schedule=SCHEDULE)
+    assert [e["action"] for e in db.audit_entries()] == ["import.schedule"]
 
 
 def test_rules_yml_with_its_own_schedule_keeps_it(
@@ -254,8 +270,9 @@ def test_rules_yml_with_its_own_schedule_keeps_it(
 
 
 def test_a_cleared_schedule_is_not_imported_again(tmp_path: Path) -> None:
+    (tmp_path / "rules.yml").write_text(RULES, encoding="utf-8")
     db = _open(tmp_path)
-    db.replace({"rules": []}, actor="editor", source="editor")
+    db.replace(_parsed(), actor="editor", source="editor")
     again = _open(tmp_path)
     assert "schedule" not in again.load()
     assert again.revision() == 2
@@ -264,6 +281,7 @@ def test_a_cleared_schedule_is_not_imported_again(tmp_path: Path) -> None:
 def test_a_lost_database_imports_the_schedule_again_with_a_warning(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
+    (tmp_path / "rules.yml").write_text(RULES, encoding="utf-8")
     _open(tmp_path)
     (tmp_path / "state.db").unlink()
     with caplog.at_level(logging.WARNING, logger="qbt_rules.state"):

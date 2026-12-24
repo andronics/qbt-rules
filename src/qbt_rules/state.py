@@ -859,7 +859,9 @@ def open_state(
     QBT_RULES_SCHEDULE_* variables replace it). It is imported once per database, into
     whatever ruleset the database holds (the one just imported from rules.yml, or an existing
     one on the upgrade that added the schedule table), and only while the database has no
-    schedule: an audit entry marks it done, so a schedule cleared since stays cleared.
+    schedule: an audit entry marks it done, so a schedule cleared since stays cleared. An empty
+    database with no rules.yml imports nothing (Config serves config.yaml's schedule until a
+    ruleset exists), so a rules.yml added later is still imported, with the schedule merged in.
     config.yaml is never written.
 
     Raises:
@@ -907,7 +909,10 @@ def open_state(
         if audit is not None and not own_schedule:
             _schedule_imported(config_file, path, revision, len(schedule), was_empty)
         return db
-    if schedule:
+    if schedule and not db.is_empty():
+        # An empty database with no rules.yml imports nothing: the database would stop being
+        # empty and a rules.yml mounted later would never be imported. Config serves
+        # config.yaml's schedule until the first start that finds a ruleset
         _import_schedule(db, schedule, config_file, was_empty)
     return db
 
@@ -961,8 +966,6 @@ def _import_schedule(
                 f"database {db.path} has one already, which is used"
             )
             return
-        if revision == 0:
-            raw = {"rules": []}
         raw = {**raw, "schedule": [dict(entry) for entry in schedule]}
         try:
             revision = db.replace(
