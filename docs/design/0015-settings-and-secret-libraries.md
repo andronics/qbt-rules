@@ -2,7 +2,7 @@
 
 <!-- Add a line for this record to the index in docs/design/README.md (CI checks). -->
 
-Status: Proposed
+Status: Approved
 Date: 2026-12-24
 Authors: the builder (brief: remove all interpose dependencies and use andronics/settings)
 
@@ -75,3 +75,4 @@ Upgrading, Release-Process, Contributing.
 | Date | Change |
 |---|---|
 | 2026-12-24 | Proposed |
+| 2026-12-24 | Approved by the user. |
