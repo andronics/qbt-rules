@@ -734,3 +734,18 @@ def test_a_damaged_page_with_a_matching_checksum_is_refused(db: StateDB, tmp_pat
     damaged.write_bytes(bytes(data))
     archive = _archive_of(tmp_path / "d.tar.gz", damaged)
     _refused(db, archive, "integrity_check|not a usable database")
+
+
+def test_scope_all_restores_the_daily_rollup(db: StateDB, backups: Path) -> None:
+    db.record_job(day="2026-12-23", context="nightly", failed=False, seconds=1.0, result=None)
+    archive = create_backup(db, backups, now=WHEN)
+    db.record_job(day="2026-12-24", context="nightly", failed=False, seconds=1.0, result=None)
+    with checked_archive(archive, max_bytes=LIMIT) as checked:
+        restore_backup(db, checked, scope="rules", actor="cli", backup_dir=backups, source_name="a")
+    assert len(db.daily_stats("2026-12-01", "2026-12-31")) == 2
+    with checked_archive(archive, max_bytes=LIMIT) as checked:
+        done = restore_backup(
+            db, checked, scope="all", actor="cli", backup_dir=backups, source_name="a"
+        )
+    assert [r["day"] for r in db.daily_stats("2026-12-01", "2026-12-31")] == ["2026-12-23"]
+    assert {"daily_rollup", "daily_rule_rollup"} <= set(done.tables)

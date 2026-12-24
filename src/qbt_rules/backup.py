@@ -74,10 +74,18 @@ ARCHIVE_MODE = 0o600
 
 # What each restore scope replaces: rules also replaces whatever else rules.yml held
 # (ruleset_extra: vars, schedule, instances); all adds the tables that are not the ruleset.
-# A table this schema doesn't have yet (settings, daily_rollup) is skipped.
+# A table this schema doesn't have yet (settings) is skipped.
 SCOPE_TABLES: dict[str, tuple[str, ...]] = {
     "rules": ("rules", "refs", "ruleset_extra"),
-    "all": ("rules", "refs", "ruleset_extra", "settings", "audit_log", "daily_rollup"),
+    "all": (
+        "rules",
+        "refs",
+        "ruleset_extra",
+        "settings",
+        "audit_log",
+        "daily_rollup",
+        "daily_rule_rollup",
+    ),
 }
 _COUNTED = {
     "rules": "rules",
