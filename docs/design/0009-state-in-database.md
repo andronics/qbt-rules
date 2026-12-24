@@ -80,3 +80,4 @@ Security, Architecture-Internals, CLI-Reference, HTTP-API-Reference, Troubleshoo
 | 2026-12-23 | Approved by the user. The backup archive format and commands are detailed in record 0012. The HTTP routes are specified in record 0011. |
 | 2026-12-24 | Open question settled by the user: the database settings layer is a wrapper in `config.py` after interpose, with the same precedence tests. |
 | 2026-12-24 | Phase 6 builds `daily_rollup` as two tables: `daily_rollup` (day, context: jobs, failures, run seconds, torrents, actions) and `daily_rule_rollup` (day, rule, context: matches, actions, errors); schema version 2. Written by the worker when a job completes or fails. |
+| 2026-12-24 | Settled by the user: `vars` and `schedule` move into the database with the rules; the database settings layer is a `settings.Layer` (record 0015, which replaces the wrapper wording). No release until the approved records are implemented. |

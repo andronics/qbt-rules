@@ -60,3 +60,4 @@ Wiki: Deployment (backup directory and volume), CLI-Reference (regenerate), In-D
 |---|---|
 | 2026-12-23 | Proposed |
 | 2026-12-24 | Approved by the user. |
+| 2026-12-24 | Settled by the user: retention by count only; the 64 MB upload cap stays. |
