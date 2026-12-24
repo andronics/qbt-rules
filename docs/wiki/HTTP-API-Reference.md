@@ -37,6 +37,9 @@ Generated from the code: don't edit the table, run `uv run scripts/gen-wiki.py`.
 | `PUT` | `/api/rules/source` | Save rules.yml |
 | `POST` | `/api/rules/validate` | Validate a candidate rules.yml without saving it |
 | `GET` | `/api/rules/{rule_id}` | One rule, raw and resolved |
+| `GET` | `/api/settings` | Every setting: value, source, whether it is locked or needs a restart |
+| `DELETE` | `/api/settings/{key}` | Remove a stored setting: back to the config file or the default |
+| `PUT` | `/api/settings/{key}` | Store a setting's value in the state database |
 | `GET` | `/api/stats` | Job counts and timings |
 | `GET` | `/api/stats/daily` | The daily rollup of finished jobs |
 | `GET` | `/api/version` | The running version |
@@ -320,7 +323,31 @@ The audit log, newest first: every sign-in, failed sign-in, sign-in refused for 
 {"entries": [{"action": "http.write", "actor": "<sub>", "created_at": "2026-12-24T10:00:00+00:00", "detail": {"role": "operator", "status": 202}, "id": 7, "target": "POST /api/execute"}], "limit": 50, "offset": 0, "total": 7}
 ```
 
-`actor` is the OIDC `sub`, `api-key:api-key` (the key on the request), `api-key:key` (a key-form sign-in) or `anonymous`. `action` is `auth.login`, `auth.login_failed`, `auth.login_denied`, `auth.logout`, `auth.denied` (`detail.needs` the role it needed), `http.write` (`detail.status` the answer), `backup.download`, `backup.restore`, or `audit.prune` (`detail.removed`: entries older than `audit.cleanup_after`, 365 days by default, were deleted). `target` is the method and route. No entry holds a key, token, code or secret. `503` on a server without a state database.
+`actor` is the OIDC `sub`, `api-key:api-key` (the key on the request), `api-key:key` (a key-form sign-in) or `anonymous`. `action` is `auth.login`, `auth.login_failed`, `auth.login_denied`, `auth.logout`, `auth.denied` (`detail.needs` the role it needed), `http.write` (`detail.status` the answer), `settings.set` and `settings.reset` (`target` the key; `detail.old`, `detail.new`, `detail.old_source`), `backup.download`, `backup.restore`, or `audit.prune` (`detail.removed`: entries older than `audit.cleanup_after`, 365 days by default, were deleted). `target` is the method and route. No entry holds a key, token, code or secret. `503` on a server without a state database.
+
+### Settings
+
+Admin only (design records 0009 and 0011). Where each setting's value comes from, and saving one in the state database; [In-Depth Configuration](In-Depth-Configuration#stored-settings) lists what may be stored and what applies at once.
+
+**`GET /api/settings`** gives every setting but the schedule, and `warnings`: stored rows that are not used (a value that fails its check, a key that is never stored), each naming its key, which `DELETE` removes:
+
+```json
+{"settings": [{"check": {"choices": ["DEBUG", "INFO", "WARNING", "ERROR"], "name": "one_of"}, "default": "INFO", "description": "Log level: ...", "key": "logging.level", "locked": false, "locked_by": null, "restart": false, "secret": false, "set": true, "source": "stored", "storable": true, "type": "str", "value": "DEBUG"}], "warnings": []}
+```
+
+- `source` is `_FILE`, `env`, `stored`, `file` or `default`, in that order of precedence.
+- `locked` is true when a variable sets it (`locked_by` names the variable) or it is never stored (`storable` false: bootstrap and sign-in settings and every secret).
+- `restart` is true when the server reads it at start only; `value` is what the next start uses.
+- A secret's `value` and `default` are always null: `set` says whether it has one.
+- `check` is what the value must be: `name` (`port`, `positive`, `non_negative`, `one_of`, `cron`, `duration`, `decimal`, `one_process`) with `min`, `max` or `choices`.
+
+**`PUT /api/settings/{key}`** with `{"value": <bool, int or text>}` (a number for `integrations.trackie.timeout`, stored as its text) stores it, and **`DELETE /api/settings/{key}`** removes the stored value (the setting falls back to `config.yaml` or its default; with none stored, nothing is written). Both answer `{"setting": {...as above}, "applied": "now"}`, or `"applied": "restart"` for a setting used from the next start. A one-of value is stored in its declared spelling (`debug` as `DEBUG`).
+
+- `404`: no such setting.
+- `409`: a `PUT` of a setting a variable sets (the message names the variable to unset), or of one that is never stored. A `DELETE` while a variable sets it is allowed: it only removes a stale stored row.
+- `422`: the value fails the setting's check or its type, or the configuration with it would not load; nothing is written.
+
+Each change is one `settings.set` or `settings.reset` audit entry, written with it in one transaction. Only the saved setting is applied: a live setting changed in `config.yaml` since the start still waits for the next one. A `POST /api/backup/restore` with `scope=all` replaces the stored settings and applies the live ones at once. A session needs `X-CSRF-Token`.
 
 ## Authentication
 

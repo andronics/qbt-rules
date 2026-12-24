@@ -30,7 +30,7 @@ from qbt_rules.config import (
     SETTINGS,
     Config,
     ConfigError,
-    load_config,
+    load_effective,
 )
 
 logger = logging.getLogger(__name__)
@@ -81,8 +81,9 @@ class JobState(StrEnum):
 
 
 def _load(path: Path | None) -> Config:
+    # With the settings the state database holds, as the server runs (record 0009, point 5)
     try:
-        return load_config(path)
+        return load_effective(path)
     except ConfigError as e:
         typer.echo(f"error: {e}", err=True)
         raise typer.Exit(EXIT_USAGE) from e
@@ -105,6 +106,9 @@ def version() -> None:
 @app.command("config")
 def show_config(config: ConfigOption = None) -> None:
     """Print the effective configuration and where each value came from. Secrets: set or unset.
+
+    A source is a variable, `file`, `stored` (the state database, saved from the Settings
+    screen or `PUT /api/settings/{key}`) or `default`.
 
     The schedule is the one the server runs: the state database's once it holds the rules,
     unless the QBT_RULES_SCHEDULE_* variables replace it.

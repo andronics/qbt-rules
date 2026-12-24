@@ -33,6 +33,7 @@ from qbt_rules.scheduler import Scheduler
 from qbt_rules.state import (
     MIGRATIONS,
     SCHEMA_VERSION,
+    VARS_SCHEDULE_VERSION,
     RulesImportError,
     StateDB,
     open_state,
@@ -103,7 +104,7 @@ def _v3_database(path: Path) -> StateDB:
 
 
 def test_the_vars_and_schedule_tables_hold_their_rows(db: StateDB) -> None:
-    assert SCHEMA_VERSION == 4
+    assert SCHEMA_VERSION >= VARS_SCHEDULE_VERSION == 4
     db.replace(_parsed(schedule=SCHEDULE), actor="test", source="test")
     with closing(sqlite3.connect(db.path)) as conn:
         variables = conn.execute("SELECT name, body FROM vars ORDER BY rowid").fetchall()

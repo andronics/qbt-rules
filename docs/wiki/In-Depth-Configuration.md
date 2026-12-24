@@ -4,18 +4,19 @@ This page describes qbt-rules' configuration: the settings (`config.yaml` and `Q
 
 ## Where configuration comes from
 
-Every setting can be given in four places, and the first one that has it wins:
+Every setting can be given in five places, and the first one that has it wins:
 
 1. `QBT_RULES_<KEY>_FILE`: the path of a file holding the value (Docker and Kubernetes secrets)
 2. `QBT_RULES_<KEY>`: an environment variable
-3. the YAML config file: `QBT_RULES_CONFIG` or `--config`, default `/etc/qbt-rules/config.yaml`. A missing file is fine.
-4. the built-in default
+3. the state database: a value saved from the Settings screen or `PUT /api/settings/{key}`, for the settings that may be stored ([below](#stored-settings))
+4. the YAML config file: `QBT_RULES_CONFIG` or `--config`, default `/etc/qbt-rules/config.yaml`. A missing file is fine.
+5. the built-in default
 
 `<KEY>` is the setting's key in upper case, with the dots as underscores: `qbittorrent.host` is `QBT_RULES_QBITTORRENT_HOST`. There are no per-setting CLI flags: `--config` picks the file, and `qbt-rules config` prints every setting's effective value and which of these it came from.
 A value of the wrong type, such as `0.5` or `true` for an integer or a list for a string, is an error that names the setting, and the server doesn't start.
 The engine is the [settings](https://github.com/andronics/settings) library, with secrets from the [secret](https://github.com/andronics/secret) library (record 0015); `src/qbt_rules/config.py` declares the settings.
 
-`config.yaml` is read once at startup: restart the server to pick up a change. The rules live in the state database (`state.db`, [below](#the-state-database)) and apply from the next job after each change.
+`config.yaml` is read once at startup: restart the server to pick up a change (a stored setting's save re-reads it for its check, but applies only the setting saved). The rules live in the state database (`state.db`, [below](#the-state-database)) and apply from the next job after each change.
 
 **Where the files are.** The config file is in `/etc/qbt-rules`, which can be read-only; everything qbt-rules writes, `rules.yml` included, is in the state directory, `/var/lib/qbt-rules`:
 
@@ -45,6 +46,16 @@ The rules are kept in an SQLite file, `state.db` in the state directory (`state.
 - **YAML in and out:** `qbt-rules rules export [FILE]` writes the current rules, vars and schedule as YAML (comments are not kept); `qbt-rules rules import FILE` replaces them all with a file's, as one revision, validated first. A file without `schedule:` leaves no schedule, so export before you import an older `rules.yml`. See [CLI Reference](CLI-Reference).
 - **Rolling back to an older image:** export first (`qbt-rules rules export > rules.yml`). The migration is one way per install: an older image reads `rules.yml`, not `state.db`.
 - Values that JSON can't hold are refused on import, with the reason: an unquoted date or time (`2024-01-01`), a `.nan`, a mapping key that isn't a string (`1:`, or YAML 1.1's `on:`/`yes:`). Quote them.
+
+### Stored settings
+
+Design record 0009 (point 5). An admin can save a setting into the state database's `settings` table from the Settings screen or `PUT /api/settings/{key}`, and remove it with `DELETE` (back to `config.yaml` or the default); see [HTTP API Reference](HTTP-API-Reference#settings). A stored value sits between the environment and `config.yaml`, so **a setting a variable sets is locked**: the variable always wins, and a save says which one to unset. Every save is checked as a start would load it (the setting's own check, then the whole configuration) before it is written, and is audited with the old and new value and who saved it.
+
+- **Applied at once:** `dry_run`, `server.editor_enabled`, `queue.cleanup_after`, `notifications.service`, `integrations.sonarr.url`, `integrations.radarr.url`, `integrations.trackie.url`, `integrations.trackie.max_age`, `integrations.trackie.timeout`, `backup.enabled`, `backup.schedule`, `backup.keep`, `backup.path`, `audit.cleanup_after` and `logging.level`. The next job, request or scheduler tick uses the new value.
+- **Stored, applied at the next start** (marked "restart required"; the server never restarts itself): `backup.max_upload_mb`, `queue.backend`, `queue.sqlite_path`, `qbittorrent.host`, `qbittorrent.username`, `metrics.enabled`, `logging.file`, `logging.max_bytes`, `logging.backup_count`, `logging.trace_mode` and `logging.http_access`.
+- **Never stored, read-only on the Settings screen:** what is needed before the state database opens (`state_dir`, `state.path`, `rules.file`, `listen.host`, `listen.port`, `server.workers`), sign-in (`oidc.*`, `auth.*`, so a bad value can't lock everyone out), the CLI's `client.*`, the schedule (edited with the rules), and **every secret**: a secret is given by its `_FILE` variable (or its variable, or `config.yaml`), and the screen shows only whether it is set.
+
+The stored values are read at start, before logging is set up, by `qbt-rules serve` and every other command (`qbt-rules config` shows `(stored)` as the source). A stored value that no longer passes its check (an archive from another version, say) is not used, with a warning naming the key, and the rest are; so is a row for a key that may not be stored. A restore with scope `all` replaces the stored settings with the archive's: from the dashboard (`POST /api/backup/restore`) the live ones apply at once; from `qbt-rules backup restore --scope all` they apply from the next start, since the command is not the running server. A `config.yaml` edit is still read at the next start only: saving a setting applies that setting alone.
 
 **Refused settings are reported together.** Everything 0.11 refuses (a removed or renamed variable or key, a path under `/config`, a `config.yml` or `rules.yml` in the old place, an alias set to a different value from its key) is collected and reported in one error, each with what to use instead, and the server exits with status 2. One run lists everything to change. [contrib/rules.example.yml](https://github.com/andronics/qbt-rules/blob/main/contrib/rules.example.yml) and [contrib/qbt-rules.example.yaml](https://github.com/andronics/qbt-rules/blob/main/contrib/qbt-rules.example.yaml) are starting points.
 

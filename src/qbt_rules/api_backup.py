@@ -297,6 +297,10 @@ def _check_and_maybe_restore(
     except StateError as e:
         logger.error(f"Restore failed: {e}")
         raise ApiError(500, RESTORE_FAILED) from None
+    if "settings" in done.tables:
+        from qbt_rules.api_settings import reapply_stored
+
+        reapply_stored(request.app)
     return {
         "restored": True,
         "scope": scope,

@@ -2243,6 +2243,306 @@
         }
       }
     },
+    "/api/settings": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Every setting: value, source, whether it is locked or needs a restart",
+        "description": "`source` is where the value comes from: `_FILE`, `env`, `stored`, `file` or\n`default`, in that order of precedence. A secret is never shown: `set` only. The schedule\nis not here (the rules' own routes edit it).",
+        "operationId": "settings_list_api_settings_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingList"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyQuery": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    },
+    "/api/settings/{key}": {
+      "put": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Store a setting's value in the state database",
+        "description": "Checked by the setting's check, then as the whole configuration, before it is written;\naudited with the old and new value. 409 for a setting a variable sets (`locked_by`) or one\nthat is never stored (a secret, a bootstrap or sign-in setting). `applied` says whether the\nrunning server uses it now or from the next start.",
+        "operationId": "settings_put_api_settings__key__put",
+        "security": [
+          {
+            "APIKeyQuery": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingValue"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingChange"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Remove a stored setting: back to the config file or the default",
+        "description": "Audited when a stored value was removed; a key with none stored is answered as it\nstands, and nothing is written. Allowed while a variable sets it (a stale row may go).",
+        "operationId": "settings_delete_api_settings__key__delete",
+        "security": [
+          {
+            "APIKeyQuery": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingChange"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/metrics": {
       "get": {
         "tags": [
@@ -3752,6 +4052,219 @@
           "validation"
         ],
         "title": "SavedRules"
+      },
+      "SettingChange": {
+        "properties": {
+          "setting": {
+            "$ref": "#/components/schemas/SettingView"
+          },
+          "applied": {
+            "type": "string",
+            "enum": [
+              "now",
+              "restart"
+            ],
+            "title": "Applied",
+            "description": "`now`: the running server uses it; `restart`: from the next start"
+          }
+        },
+        "type": "object",
+        "required": [
+          "setting",
+          "applied"
+        ],
+        "title": "SettingChange"
+      },
+      "SettingList": {
+        "properties": {
+          "settings": {
+            "items": {
+              "$ref": "#/components/schemas/SettingView"
+            },
+            "type": "array",
+            "title": "Settings"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "description": "Stored rows not used (a value that fails its check, a key that is never stored), each naming its key: DELETE removes one"
+          }
+        },
+        "type": "object",
+        "required": [
+          "settings",
+          "warnings"
+        ],
+        "title": "SettingList"
+      },
+      "SettingValue": {
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Value",
+            "examples": [
+              "DEBUG"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "value"
+        ],
+        "title": "SettingValue",
+        "description": "The value to store: of the setting's type (a bool, an int, or text; a number for a\ndecimal setting such as integrations.trackie.timeout is stored as its text)"
+      },
+      "SettingView": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key",
+            "examples": [
+              "logging.level"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "str",
+              "int",
+              "bool",
+              "list"
+            ],
+            "title": "Type"
+          },
+          "secret": {
+            "type": "boolean",
+            "title": "Secret"
+          },
+          "default": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default"
+          },
+          "value": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value",
+            "description": "What the next start uses; a live setting (`restart` false) runs with it now"
+          },
+          "set": {
+            "type": "boolean",
+            "title": "Set",
+            "description": "Given anywhere but its default"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "default",
+              "stored",
+              "file",
+              "env",
+              "_FILE"
+            ],
+            "title": "Source"
+          },
+          "locked": {
+            "type": "boolean",
+            "title": "Locked",
+            "description": "Not writable here: set by a variable (`locked_by`), or never storable"
+          },
+          "locked_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locked By",
+            "description": "The variable that sets it, if one does",
+            "examples": [
+              "QBT_RULES_LOGGING_LEVEL"
+            ]
+          },
+          "storable": {
+            "type": "boolean",
+            "title": "Storable",
+            "description": "May be stored in the state database; false: the environment and the config file only (bootstrap and sign-in settings, every secret)"
+          },
+          "restart": {
+            "type": "boolean",
+            "title": "Restart",
+            "description": "Read at start only: a change applies at the next start"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "check": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Check",
+            "description": "What the value must be: `name` (port, positive, non_negative, one_of, cron, duration, decimal, one_process) with `min`, `max` or `choices`",
+            "examples": [
+              {
+                "choices": [
+                  "DEBUG",
+                  "INFO",
+                  "WARNING",
+                  "ERROR"
+                ],
+                "name": "one_of"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "type",
+          "secret",
+          "default",
+          "value",
+          "set",
+          "source",
+          "locked",
+          "locked_by",
+          "storable",
+          "restart",
+          "description",
+          "check"
+        ],
+        "title": "SettingView",
+        "description": "One setting (record 0011). A secret's `value` and `default` are always null: `set` says\nwhether it has one."
       },
       "Stats": {
         "properties": {

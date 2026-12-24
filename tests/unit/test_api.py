@@ -228,6 +228,8 @@ def test_openapi_documents_the_routes(settings: Config) -> None:
         "/api/config/source",
         "/api/backup",
         "/api/backup/restore",
+        "/api/settings",
+        "/api/settings/{key}",
         "/metrics",
     }
     # Every operation has a summary (the wiki's table) and a documented success body

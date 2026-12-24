@@ -27,7 +27,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Iterat
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from fastapi import APIRouter, Depends, FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
@@ -43,6 +43,10 @@ from qbt_rules.config_loader import Config as RulesConfig
 from qbt_rules.config_loader import file_schedule
 from qbt_rules.queue_manager import JobStatus, QueueManager
 from qbt_rules.utils import parse_bool
+
+if TYPE_CHECKING:
+    from qbt_rules.scheduler import Task
+    from qbt_rules.state import StateDB
 
 logger = logging.getLogger(__name__)
 
@@ -258,27 +262,13 @@ def build_services(config: Config) -> Services:
         queue=queue,
         api=api,
         config=rules,
-        notifications_config={
-            "webhook_url": config.webhook_url.reveal() or None,  # type: ignore[dict-item]
-            "service": config.notify_service,
-        },
+        notifications_config=notifications(config),
         integrations_config=_integrations(config),
         cleanup_after=config.cleanup_after,
         state=rules.state,
     )
-    tasks = []
-    if config.backup_enabled and rules.state is not None:
-        from qbt_rules.backup import scheduled_backup
-        from qbt_rules.scheduler import Task
-
-        backup_db = rules.state
-        tasks.append(
-            Task(
-                "backup",
-                config.backup_schedule,
-                lambda: scheduled_backup(backup_db, config.backup_path, config.backup_keep),
-            )
-        )
+    tasks = backup_tasks(config, rules.state)
+    if tasks:
         logger.info(
             f"Scheduled backups: {config.backup_schedule} into {config.backup_path}, keeping "
             f"{config.backup_keep}"
@@ -287,11 +277,8 @@ def build_services(config: Config) -> Services:
 
     sweep_scratch(config.state_path.parent)
     if config.audit_cleanup_after and rules.state is not None:
-        from qbt_rules.scheduler import Task
-
-        audit_db, keep = rules.state, config.audit_cleanup_after
-        prune_audit(audit_db, keep)
-        tasks.append(Task("audit-prune", AUDIT_PRUNE_CRON, lambda: prune_audit(audit_db, keep)))
+        prune_audit(rules.state, config.audit_cleanup_after)
+    tasks += audit_tasks(config, rules.state)
     # The database's schedule is read again every tick (an edit needs no restart); the
     # QBT_RULES_SCHEDULE_* variables' list is fixed for the run
     follow = rules.state is not None and rules.schedule_override is None
@@ -325,6 +312,38 @@ def prune_audit(db: Any, keep_seconds: int) -> int:
         logger.exception("Could not prune the audit log (audit.cleanup_after)")
         return 0
     return removed
+
+
+def audit_tasks(config: Config, state: StateDB | None) -> list[Task]:
+    """The audit log's daily pruning (audit.cleanup_after), as a scheduler task: none when it
+    keeps everything. A stored audit.cleanup_after rebuilds it (api_settings.apply_live)."""
+    from qbt_rules.scheduler import Task
+
+    keep = config.audit_cleanup_after
+    if not keep or state is None:
+        return []
+    return [Task("audit-prune", AUDIT_PRUNE_CRON, lambda: prune_audit(state, keep))]
+
+
+def backup_tasks(config: Config, state: StateDB | None) -> list[Task]:
+    """The scheduled backup (backup.*), as a scheduler task: none when it is off. A stored
+    backup.* setting rebuilds it (api_settings.apply_live)."""
+    from qbt_rules.backup import scheduled_backup
+    from qbt_rules.scheduler import Task
+
+    if not config.backup_enabled or state is None:
+        return []
+    path, keep = config.backup_path, config.backup_keep
+    return [Task("backup", config.backup_schedule, lambda: scheduled_backup(state, path, keep))]
+
+
+def notifications(config: Config) -> dict[str, str]:
+    """The worker's notify defaults: the webhook (a secret, revealed for the engine) and the
+    service"""
+    return {
+        "webhook_url": config.webhook_url.reveal() or None,  # type: ignore[dict-item]
+        "service": config.notify_service,
+    }
 
 
 def _integrations(config: Config) -> dict[str, Any]:
@@ -628,9 +647,16 @@ def _oidc_provider(config: Config) -> Any:
 # -- The app -------------------------------------------------------------------------------------
 
 
-def create_app(config: Config, services: Services | None = None) -> FastAPI:
+def create_app(
+    config: Config,
+    services: Services | None = None,
+    environ: Mapping[str, str] | None = None,
+) -> FastAPI:
     """The app. Without `services`, the lifespan builds them from `config` (build_services),
-    starts the worker and scheduler threads, and stops them on shutdown."""
+    starts the worker and scheduler threads, and stops them on shutdown.
+
+    `environ` is what the settings routes resolve against (None: the process's environment,
+    read at each request), as `config` was loaded from it."""
     threads = BackgroundThreads()
     api_key = config.api_key.reveal()
 
@@ -673,6 +699,7 @@ def create_app(config: Config, services: Services | None = None) -> FastAPI:
     metrics_on = config.metrics_enabled
     metrics.activate(recorder if metrics_on else None)
     app.state.config = config
+    app.state.environ = environ
     app.state.threads = threads
     app.state.metrics = registry
     app.state.qbt_metrics = recorder
@@ -750,6 +777,9 @@ def create_app(config: Config, services: Services | None = None) -> FastAPI:
     from qbt_rules.api_backup import router as backup_router
 
     app.include_router(backup_router)
+    from qbt_rules.api_settings import router as settings_router
+
+    app.include_router(settings_router)
 
     from qbt_rules import web
 
