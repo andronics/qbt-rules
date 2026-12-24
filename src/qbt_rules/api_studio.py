@@ -69,7 +69,7 @@ def _resolver(raw: dict[str, Any]) -> RuleResolver:
 def _rule_view(resolver: RuleResolver, rule: dict[str, Any], position: int) -> dict[str, Any]:
     resolved, error = _resolved(lambda: resolver.resolve_rule(rule))
     return {
-        "id": rule["id"],
+        "id": rule.get("id"),
         "position": position,
         "enabled": bool(rule.get("enabled", True)),  # an empty `enabled:` reads as off
         "raw": rule,
@@ -237,6 +237,6 @@ def rules_one(request: Request, rule_id: str) -> CompatJSONResponse:
     revision, raw = _state(request).load_with_revision()
     resolver = _resolver(raw)
     for position, rule in enumerate(raw.get("rules") or []):
-        if rule["id"] == rule_id:
+        if isinstance(rule, dict) and rule.get("id") == rule_id:
             return _json({"rule": _rule_view(resolver, rule, position)}, revision)
     raise ApiError(404, f"No rule {rule_id}")

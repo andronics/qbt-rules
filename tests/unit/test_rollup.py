@@ -138,3 +138,13 @@ def test_a_worker_without_a_state_database_still_runs(mocker: Any) -> None:
     worker = Worker(mocker.MagicMock(), mocker.MagicMock(), mocker.MagicMock())
     mocker.patch.object(worker, "_execute_job", return_value=_result())
     worker._process_job(_job())  # no error
+
+
+def test_a_dry_run_counts_as_a_job_but_not_its_actions(
+    worker: Worker, db: StateDB, mocker: Any
+) -> None:
+    mocker.patch.object(worker, "_execute_job", return_value=_result(dry_run=True))
+    worker._process_job(_job())
+    [row] = db.daily_stats(_today(), _today())
+    assert (row["jobs"], row["actions_executed"]) == (1, 0)
+    assert db.daily_stats(_today(), _today(), "rule") == []

@@ -119,3 +119,9 @@ def test_a_catch_all_stop_shadows_every_later_rule() -> None:
         ]
     }
     assert analysis.order_check(raw)[0]["shadowed_by"] == "all"
+
+
+def test_a_var_name_with_a_dot_is_read_whole() -> None:
+    raw = {"refs": {"vars": {"a.b": 1}}, "rules": [{"id": "r", "conditions": {"v": "${vars.a.b}"}}]}
+    assert analysis.where_used(raw)["vars.a.b"]["rules"] == ["r"]
+    assert analysis.unused(raw) == []

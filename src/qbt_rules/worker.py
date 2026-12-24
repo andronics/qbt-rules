@@ -298,6 +298,9 @@ class Worker:
         """Add the job to the daily rollup; a failure here is logged, never the job's"""
         if self.state is None:
             return
+        if result and result.get("dry_run"):
+            # A dry run did nothing: it counts as a job and its time, not its would-be actions
+            result = None
         try:
             self.state.record_job(
                 day=completed_at.astimezone(UTC).date().isoformat(),

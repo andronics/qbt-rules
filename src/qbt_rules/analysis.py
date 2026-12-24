@@ -47,9 +47,9 @@ def _vars_in(node: Any) -> Iterator[str]:
             yield from _vars_in(item)
     elif isinstance(node, str):
         for match in TOKEN_PATTERN.finditer(node):
-            parts = match.group(1).split(".")
-            if parts[0] == "vars" and len(parts) > 1:
-                yield parts[1]
+            head, _, name = match.group(1).partition(".")
+            if head == "vars" and name:
+                yield name  # the whole rest, as the resolver reads it (a name may hold dots)
 
 
 def _uses(node: Any) -> set[str]:
@@ -249,7 +249,7 @@ def order_check(raw: dict[str, Any]) -> list[dict[str, Any]]:
                         "rule": later["id"],
                         "shadowed_by": earlier["id"],
                         "reason": f"{earlier['id']} stops on match, runs wherever this rule "
-                        f"does and {what}",
+                        f"does and {what}, so this rule may never see a torrent",
                     }
                 )
                 break
