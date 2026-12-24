@@ -76,3 +76,4 @@ Upgrading, Release-Process, Contributing.
 |---|---|
 | 2026-12-24 | Proposed |
 | 2026-12-24 | Approved by the user. |
+| 2026-12-24 | Correction (PR 120): the existing `dependabot.yml` ignore entry names `interpose` only, so it does not cover `settings` or `secret` (PyPI has an unrelated package named `secret`). Template issue andronics/template-python#105; until it is fixed, Dependabot PRs for those two names are closed. |
