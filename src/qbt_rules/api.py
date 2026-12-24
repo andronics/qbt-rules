@@ -282,6 +282,9 @@ def build_services(config: Config) -> Services:
             f"Scheduled backups: {config.backup_schedule} into {config.backup_path}, keeping "
             f"{config.backup_keep}"
         )
+    from qbt_rules.api_backup import sweep_scratch
+
+    sweep_scratch(config.state_path.parent)
     if config.audit_cleanup_after and rules.state is not None:
         from qbt_rules.scheduler import Task
 
@@ -312,7 +315,11 @@ def prune_audit(db: Any, keep_seconds: int) -> int:
     from datetime import timedelta
 
     try:
-        removed: int = db.prune_audit(datetime.now(UTC) - timedelta(seconds=keep_seconds))
+        cutoff = datetime.now(UTC) - timedelta(seconds=keep_seconds)
+    except OverflowError:  # longer than the calendar: nothing is that old
+        return 0
+    try:
+        removed: int = db.prune_audit(cutoff)
     except Exception:
         logger.exception("Could not prune the audit log (audit.cleanup_after)")
         return 0

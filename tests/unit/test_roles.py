@@ -745,6 +745,17 @@ def test_the_session_cookie_is_https_only(client: TestClient) -> None:
     assert "samesite=lax" in cookie
 
 
+def test_a_sign_in_over_plain_http_says_why_it_fails(make: Make) -> None:
+    client = make()
+    client.base_url = httpx2.URL("http://qbt.lan")
+    response = key_form(client)
+    assert "error=csrf" in response.headers["Location"]
+    page = client.get("/login?error=csrf").text
+    assert "QBT_RULES_AUTH_SECURE_COOKIE" in page
+    client.base_url = httpx2.URL("http://localhost")
+    assert "QBT_RULES_AUTH_SECURE_COOKIE" not in client.get("/login?error=csrf").text
+
+
 def test_auth_secure_cookie_false_allows_plain_http(make: Make) -> None:
     client = make({"QBT_RULES_AUTH_SECURE_COOKIE": "false"})
     client.base_url = httpx2.URL("http://testserver")

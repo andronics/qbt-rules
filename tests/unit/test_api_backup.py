@@ -299,3 +299,57 @@ def test_a_prune_failure_is_logged_not_raised(caplog: pytest.LogCaptureFixture) 
 
     assert api.prune_audit(Broken(), 60) == 0
     assert "Could not prune the audit log" in caplog.text
+
+
+def test_confirm_needs_a_preview_on_this_server(client: TestClient, archive: bytes) -> None:
+    import hashlib
+
+    sha = hashlib.sha256(archive).hexdigest()
+    response = client.post(
+        "/api/backup/restore", params={"confirm": sha}, content=archive, headers=KEY
+    )
+    assert response.status_code == 412
+    assert "not previewed" in response.json()["message"]
+    assert _rule_ids(client) == ["other"]
+
+
+def test_a_preview_expires() -> None:
+    from qbt_rules.api_backup import Previews
+
+    previews = Previews(ttl=60)
+    previews.add("a", now=0)
+    assert previews.seen("a", now=59)
+    assert not previews.seen("a", now=61)
+    assert not previews.seen("b", now=1)
+
+
+def test_a_failed_restore_hides_server_paths(
+    client: TestClient, archive: bytes, state_dir: Path
+) -> None:
+    sha = _preview(client, archive).json()["sha256"]
+    (state_dir / "backups").write_text("a file where backup.path's directory should be")
+    response = client.post(
+        "/api/backup/restore", params={"confirm": sha}, content=archive, headers=KEY
+    )
+    assert response.status_code == 500
+    assert str(state_dir) not in response.text
+    assert "nothing changed" in response.json()["message"]
+    assert _rule_ids(client) == ["other"]
+
+
+def test_leftover_scratch_directories_are_swept_at_start(tmp_path: Path) -> None:
+    from qbt_rules.api_backup import SCRATCH_PREFIX, sweep_scratch
+
+    left = tmp_path / f"{SCRATCH_PREFIX}abc"
+    left.mkdir()
+    (left / "upload.tar.gz").write_bytes(b"x")
+    other = tmp_path / "keep-me"
+    other.mkdir()
+    sweep_scratch(tmp_path)
+    assert not left.exists() and other.exists()
+
+
+def test_a_cleanup_after_past_the_calendar_keeps_everything(db: StateDB) -> None:
+    _add_aged(db, "http.write", 400)
+    assert api.prune_audit(db, 10**15) == 0
+    assert "http.write" in [e["action"] for e in _audit(db)]

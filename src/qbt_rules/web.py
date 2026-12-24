@@ -324,6 +324,19 @@ def _callback_url(request: Request) -> str:
     return configured or str(request.url_for("auth_callback"))
 
 
+def _cookie_dropped(request: Request) -> bool:
+    """Whether this browser would refuse the Secure session cookie: plain http to a host
+    browsers don't count as secure (localhost they do), with auth.secure_cookie on. Its
+    sign-in then fails the CSRF (or OIDC state) check, which is all the server sees."""
+    from qbt_rules.config import LOCAL_HOSTS
+
+    return (
+        request.app.state.config.secure_cookie
+        and request.url.scheme == "http"
+        and request.url.hostname not in LOCAL_HOSTS
+    )
+
+
 def _same_origin(url: str, other: str) -> bool:
     a, b = urlsplit(url), urlsplit(other)
     return (a.scheme, a.netloc) == (b.scheme, b.netloc)
@@ -362,6 +375,7 @@ def register(app: FastAPI, metrics_on: bool) -> None:
             "login.html",
             next=sanitize_next(request.query_params.get("next")),
             error=LOGIN_ERRORS.get(error or "", LOGIN_ERRORS["1"] if error else None),
+            plain_http=error in ("csrf", "sso") and _cookie_dropped(request),
             key_login=config.key_login,
             oidc_on=provider(request) is not None,
             no_api_key=config.key_login and not request.app.state.api_key,
