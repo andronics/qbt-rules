@@ -12,7 +12,7 @@ One process (template-python decision 0008): the worker and the scheduler are th
 the lifespan starts and stops (BackgroundThreads, decision 0006).
 
 The dashboard pages, the login form, /static and /metrics are web.py's routes on the same
-app (web.register). /metrics renders the app's interpose Registry (``app.state.metrics``,
+app (web.register). /metrics renders the app's metrics Registry (``app.state.metrics``,
 template-python decision 0007), with qbt-rules' own metrics on it (metrics.py).
 """
 

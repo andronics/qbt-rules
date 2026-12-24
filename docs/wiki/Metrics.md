@@ -10,7 +10,7 @@ metrics:
 
 Or set `QBT_RULES_METRICS_ENABLED=true` (see [In-Depth Configuration](In-Depth-Configuration#settings) for the variable and `_FILE` pattern every setting follows). While it's off, `/metrics` answers 404.
 
-**From 0.10.x:** the metrics used to need the `metrics` extra (prometheus_client), which the image didn't install, and a multiprocess directory. Both are gone: the server is one process and keeps its metrics in memory (interpose's registry, as the template's services do). `metrics.multiproc_dir`, `QBT_RULES_METRICS_MULTIPROC_DIR` and `PROMETHEUS_MULTIPROC_DIR` are refused at startup with a message saying to remove them. Counters start from zero when the server restarts, as Prometheus expects.
+**From 0.10.x:** the metrics used to need the `metrics` extra (prometheus_client), which the image didn't install, and a multiprocess directory. Both are gone: the server is one process and keeps its metrics in memory (qbt-rules' own registry in `metrics.py`, no prometheus_client). `metrics.multiproc_dir`, `QBT_RULES_METRICS_MULTIPROC_DIR` and `PROMETHEUS_MULTIPROC_DIR` are refused at startup with a message saying to remove them. Counters start from zero when the server restarts, as Prometheus expects.
 
 ### Authentication
 

@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Annotated, Any, NoReturn
 
 import typer
-from interpose.secret import MASK
+from secret import MASK
 
 from qbt_rules import __description__, __version__, cli_ui
 from qbt_rules.api_client import Client, ClientError, validate_torrent_hash
@@ -185,7 +185,7 @@ def serve(config: ConfigOption = None) -> None:
     # so /api/health can say what's missing
     for problem in cfg.problems:
         logger.error(f"Configuration: {problem}")
-    # Deprecated spellings (the server.* aliases), each naming its replacement, and interpose's:
+    # Deprecated spellings (the server.* aliases), each naming its replacement, and the library's:
     # an unknown key or variable, a schedule variable past the end of the list
     for warning in cfg.warnings:
         logger.warning(f"Configuration: {warning}")

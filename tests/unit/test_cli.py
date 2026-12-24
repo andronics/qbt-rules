@@ -96,7 +96,7 @@ def test_config_error_exits_2(write_config: Callable[..., Path]) -> None:
 def test_secrets_are_masked(
     monkeypatch: pytest.MonkeyPatch, write_config: Callable[..., Path]
 ) -> None:
-    from interpose.settings import Setting
+    from settings import Setting
 
     from qbt_rules.config import SETTINGS
 
@@ -271,7 +271,7 @@ def test_serve_warns_about_the_aliased_file_keys(
     )
 
 
-def test_serve_logs_interposes_warnings(
+def test_serve_logs_the_settings_librarys_warnings(
     served: list[Any],
     write_config: Callable[..., Path],
     monkeypatch: pytest.MonkeyPatch,
@@ -316,7 +316,7 @@ def test_serve_lists_every_refused_setting(
 
 
 def test_serve_with_metrics_on_starts(served: list[Any], write_config: Callable[..., Path]) -> None:
-    """metrics.enabled needs nothing installed beyond the image's dependencies (interpose)."""
+    """metrics.enabled needs nothing installed beyond the image's dependencies (no extra)."""
     result = runner.invoke(app, ["serve", "-c", str(write_config("metrics: {enabled: true}\n"))])
     assert result.exit_code == 0
     assert served[0].metrics_enabled is True

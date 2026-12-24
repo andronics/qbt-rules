@@ -1,7 +1,7 @@
 """
 Golden responses for the JSON API -- the safety net for the Flask -> FastAPI port
 
-Every JSON route in api.py (plus /metrics, the interpose Registry's text, and
+Every JSON route in api.py (plus /metrics, the metrics Registry's text, and
 the 404/405/413/500 handlers) is driven through FastAPI's TestClient against
 a real queue -- SQLite and fakeredis -- and its status, Content-Type,
 selected headers (SELECTED_HEADERS) and exact body are compared with a
@@ -86,7 +86,7 @@ from typing import Any, cast
 
 import pytest
 from fastapi.testclient import TestClient
-from interpose.secret import Secret
+from secret import Secret
 
 from qbt_rules import api, config_store, metrics, queue_manager
 from qbt_rules.queue_backends import sqlite_queue

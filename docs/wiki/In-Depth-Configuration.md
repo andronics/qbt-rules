@@ -13,7 +13,7 @@ Every setting can be given in four places, and the first one that has it wins:
 
 `<KEY>` is the setting's key in upper case, with the dots as underscores: `qbittorrent.host` is `QBT_RULES_QBITTORRENT_HOST`. There are no per-setting CLI flags: `--config` picks the file, and `qbt-rules config` prints every setting's effective value and which of these it came from.
 A value of the wrong type, such as `0.5` or `true` for an integer or a list for a string, is an error that names the setting, and the server doesn't start.
-The engine is [interpose](https://github.com/metalayerlab/interpose)'s settings loader; `src/qbt_rules/config.py` declares the settings.
+The engine is the [settings](https://github.com/andronics/settings) library, with secrets from the [secret](https://github.com/andronics/secret) library (record 0015); `src/qbt_rules/config.py` declares the settings.
 
 `config.yaml` is read once at startup: restart the server to pick up a change. The rules live in the state database (`state.db`, [below](#the-state-database)) and apply from the next job after each change.
 

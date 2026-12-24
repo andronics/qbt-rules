@@ -27,7 +27,7 @@ from urllib.parse import urlencode
 
 import jwt
 import requests
-from interpose.secret import Secret
+from secret import Secret
 
 logger = logging.getLogger(__name__)
 

@@ -7,7 +7,7 @@ import sys
 from collections.abc import Callable
 from typing import Any
 
-from interpose.settings import ConfigError
+from settings import ConfigError
 
 from qbt_rules.log_setup import get_logger
 
@@ -366,7 +366,7 @@ def handle_errors[**P, R](func: Callable[P, R]) -> Callable[P, R]:
             logger.error(str(e))
             sys.exit(1)
         except ConfigError as e:
-            # A setting (config.py, on interpose): the message names it and the fix
+            # A setting (config.py, on the settings library): the message names it and the fix
             logger.error(f"Configuration error: {e}")
             sys.exit(1)
         except KeyboardInterrupt:

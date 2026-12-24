@@ -64,7 +64,7 @@ class Scheduler:
         Args:
             queue: Queue manager instance
             entries: List of {'cron': str, 'context': str} dicts, already
-                     validated (config.SETTINGS' schedule, on interpose)
+                     validated (config.SETTINGS' schedule)
             poll_interval: Seconds between checks for due entries (default: 30.0)
             tasks: Work run in this thread on a cron (backup.schedule), each fire logged
             source: Gives the current entries, read every tick (the state database's

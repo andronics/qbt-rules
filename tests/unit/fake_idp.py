@@ -18,7 +18,7 @@ import requests
 import requests_mock
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from fastapi.testclient import TestClient
-from interpose.secret import Secret
+from secret import Secret
 
 from qbt_rules import oidc
 
