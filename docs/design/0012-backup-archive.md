@@ -2,7 +2,7 @@
 
 <!-- Add a line for this record to the index in docs/design/README.md (CI checks). -->
 
-Status: Proposed
+Status: Approved
 Date: 2026-12-23
 Authors: the builder (brief: design records the implementation of 0008-0010 needs)
 
@@ -59,3 +59,4 @@ Wiki: Deployment (backup directory and volume), CLI-Reference (regenerate), In-D
 | Date | Change |
 |---|---|
 | 2026-12-23 | Proposed |
+| 2026-12-24 | Approved by the user. |
