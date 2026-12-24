@@ -3349,6 +3349,7 @@
             "required": false,
             "schema": {
               "type": "integer",
+              "maximum": 9223372036854775807,
               "minimum": 0,
               "default": 0,
               "title": "Offset"
@@ -3505,7 +3506,7 @@
           "studio"
         ],
         "summary": "Make an earlier revision's ruleset the current one",
-        "description": "As a new revision, validated as any write (its schedule too). Audited as\n`rules.restore`.",
+        "description": "As a new revision, validated as any write. The whole revision comes back, its\nschedule too: one with no schedule clears it (unlike an import without the key). Audited\nas `rules.restore`.",
         "operationId": "revisions_restore_api_rules_revisions__revision__restore_post",
         "security": [
           {

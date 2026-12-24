@@ -454,7 +454,8 @@ def import_rules(
 ) -> None:
     """Replace every rule, ref, var and schedule entry in the state database with a rules.yml.
 
-    One new revision, which keeps the file's text; the running server picks it up on its next
+    One new revision, which keeps the file's text (unless the schedule was kept: then its export
+    is what the history shows); the running server picks it up on its next
     job, and the scheduler on its next tick. A file without `schedule:` leaves the schedule as it
     is; `schedule: []` clears it.
     A file that fails validation (as `qbt-rules validate` checks it) changes nothing and exits

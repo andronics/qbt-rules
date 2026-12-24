@@ -222,8 +222,45 @@ def test_every_write_refuses_an_invalid_result_with_the_issues(
 def test_deleting_a_ref_still_in_use_is_refused(client: TestClient, db: StateDB) -> None:
     response = client.delete("/api/refs/conditions/seeded", headers=at(1))
     assert response.status_code == 422
-    assert not _json(response)["validation"]["valid"]
+    assert "rule first" in _json(response)["message"]
     assert db.revision() == 1
+
+
+def test_deleting_a_ref_only_another_ref_uses_is_refused(client: TestClient, db: StateDB) -> None:
+    response = client.delete("/api/refs/vars/ratio", headers=at(1))
+    assert response.status_code == 422
+    assert "conditions.seeded" in _json(response)["message"]
+    assert db.revision() == 1
+
+
+def test_a_var_name_must_be_one_a_token_can_hold(client: TestClient, db: StateDB) -> None:
+    response = client.post("/api/refs/vars/ratio/rename", json={"name": "min-ratio"}, headers=at(1))
+    assert response.status_code == 422
+    body = {"kind": "vars", "name": "a-b", "body": 1}
+    assert client.post("/api/refs", json=body, headers=at(1)).status_code == 422
+    assert db.revision() == 1
+
+
+def test_renaming_to_the_same_name_changes_nothing(client: TestClient, db: StateDB) -> None:
+    response = client.post(
+        "/api/refs/conditions/seeded/rename", json={"name": "seeded"}, headers=at(1)
+    )
+    assert (response.status_code, _json(response)["changed"]) == (200, False)
+    assert db.revision() == 1
+
+
+def test_var_rename_and_delete_follow_the_instances(client: TestClient, db: StateDB) -> None:
+    raw = db.load()
+    raw["instances"] = {"box": {"refs": {"vars": {"ratio": 4}}}, "empty": {"refs": None}}
+    db.replace(raw, actor="test", source="test")
+    response = client.post("/api/refs/vars/ratio/rename", json={"name": "floor"}, headers=at(2))
+    assert response.status_code == 200, response.text
+    assert db.load()["instances"]["box"]["refs"]["vars"] == {"floor": 4}
+
+
+def test_a_huge_revisions_offset_is_400_not_500(client: TestClient) -> None:
+    response = client.get("/api/rules/revisions?offset=99999999999999999999", headers=KEY)
+    assert response.status_code == 400
 
 
 def test_writes_are_refused_while_saving_is_turned_off(
@@ -436,6 +473,17 @@ def test_extract_a_run_of_actions_and_every_copy(client: TestClient, db: StateDB
     span = {"rule": "first", "path": "actions[0:1]", "name": "x", "dry_run": True}
     response = client.post("/api/refactor/extract", json=span, headers=KEY)
     assert response.status_code == 200  # a span is a list of actions
+
+
+def test_extract_lists_a_rule_with_two_copies_once(client: TestClient) -> None:
+    block = {"field": "info.name", "operator": "==", "value": "x"}
+    rule = {**NEW_RULE, "conditions": {"all": [block, {"none": [block]}]}}
+    client.post("/api/rules", json={"rule": rule}, headers=at(1))
+    body = {"rule": "third", "path": "conditions.all[0]", "name": "nx", "replace_copies": True}
+    data = _json(client.post("/api/refactor/extract", json={**body, "dry_run": True}, headers=KEY))
+    assert sorted(c["rule"] for c in data["changes"]) == ["second", "third"]
+    (third,) = [c for c in data["changes"] if c["rule"] == "third"]
+    assert third["after"]["conditions"]["all"][1] == {"none": [{"$ref": "conditions.nx"}]}
 
 
 def test_extract_refuses_a_bad_path(client: TestClient) -> None:

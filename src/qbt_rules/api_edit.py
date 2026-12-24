@@ -30,8 +30,8 @@ from fastapi.responses import Response
 from pydantic import BaseModel, ValidationError
 from starlette.concurrency import run_in_threadpool
 
+from qbt_rules import analysis, auth
 from qbt_rules import api_models as m
-from qbt_rules import auth
 from qbt_rules.api import (
     AUTH_ERRORS,
     TOO_LARGE_MESSAGE,
@@ -237,6 +237,20 @@ def _name(value: str, what: str) -> str:
     return value
 
 
+# What a ${vars.name} token inside a longer string can name (resolver.TOKEN_PATTERN)
+_VAR_NAME = re.compile(r"^\w+(?:\.\w+)*$")
+
+
+def _ref_name(kind: str, value: str) -> str:
+    name = _name(value, "name")
+    if kind == "vars" and not _VAR_NAME.match(name):
+        raise ApiError(
+            422,
+            "A var's name is letters, digits and _ (dots between): ${vars.<name>} must match it",
+        )
+    return name
+
+
 def _kind(kind: str) -> str:
     if kind not in REF_KINDS:
         raise ApiError(422, f"kind must be one of {', '.join(REF_KINDS)}")
@@ -360,7 +374,8 @@ async def refs_create(request: Request) -> CompatJSONResponse:
     body = await _body(request, m.RefCreate)
 
     def work(edit: _Edit) -> CompatJSONResponse:
-        kind, name = _kind(body.kind), _name(body.name, "name")
+        kind = _kind(body.kind)
+        name = _ref_name(kind, body.name)
         group = edit.group(kind, create=True)
         if name in group:
             raise ApiError(409, f"A ref {kind}.{name} exists already")
@@ -408,8 +423,15 @@ async def refs_delete(request: Request, kind: str, name: str) -> CompatJSONRespo
         group = edit.group(kind)
         if name not in group:
             raise ApiError(404, f"No ref {kind}.{name}")
+        # The validator resolves rules only, so a ref that only another ref uses is checked here
+        users = analysis.where_used(edit.raw).get(f"{kind}.{name}")
+        if users and (users["rules"] or users["refs"]):
+            where = [*(f"rule {u}" for u in users["rules"]), *users["refs"]]
+            raise ApiError(422, f"{kind}.{name} is still used by {', '.join(where)}")
         del group[name]
         _drop_meta(edit, kind, name)
+        if kind == "vars":
+            _rename_instance_vars(edit, name, None)
         changed = edit.commit("refs.delete", {"ref": f"{kind}.{name}"})
         return edit.reply({"deleted": f"{kind}.{name}"}, changed)
 
@@ -508,10 +530,15 @@ async def refs_rename(request: Request, kind: str, name: str) -> CompatJSONRespo
     def work(edit: _Edit) -> CompatJSONResponse:
         if kind not in (*BLOCK_KINDS, "vars"):
             raise ApiError(422, "Only conditions, actions and vars are renamed")
-        new = _name(body.name, "name")
+        new = _ref_name(kind, body.name)
         group = edit.group(kind)
         if name not in group:
             raise ApiError(404, f"No ref {kind}.{name}")
+        if new == name:
+            return edit.reply(
+                {"ref": edit.ref_view(kind, name), "changed_rules": [], "changed_refs": []},
+                False,
+            )
         if new in group:
             raise ApiError(409, f"A ref {kind}.{new} exists already")
         # Renamed in place, so the group keeps its order
@@ -537,14 +564,20 @@ async def refs_rename(request: Request, kind: str, name: str) -> CompatJSONRespo
     return await _write(request, work)
 
 
-def _rename_instance_vars(edit: _Edit, old: str, new: str) -> None:
+def _rename_instance_vars(edit: _Edit, old: str, new: str | None) -> None:
+    """The instances' overrides of var ``old``: renamed to ``new``, or dropped for None"""
     instances = edit.raw.get("instances")
     if not isinstance(instances, dict):
         return
     for instance in instances.values():
-        overrides = instance.get("refs", {}).get("vars") if isinstance(instance, dict) else None
-        if isinstance(overrides, dict) and old in overrides:
-            instance["refs"]["vars"] = {(new if k == old else k): v for k, v in overrides.items()}
+        refs = instance.get("refs") if isinstance(instance, dict) else None
+        overrides = refs.get("vars") if isinstance(refs, dict) else None
+        if isinstance(refs, dict) and isinstance(overrides, dict) and old in overrides:
+            refs["vars"] = {
+                (new if k == old else k): v
+                for k, v in overrides.items()
+                if new is not None or k != old
+            }
 
 
 # A path as analysis gives it: the kind, then .key and [i] steps; an action run ends [from:to]
@@ -610,36 +643,34 @@ async def refactor_extract(request: Request) -> CompatJSONResponse:
             block = copy.deepcopy(node)
             # A whole action list becomes one $ref item, which the resolver splices back in
             container[key] = [ref] if isinstance(node, list) else ref
-        changes = []
-        if rule != edit.rules()[index]:
-            changes.append({"rule": body.rule, "before": edit.rules()[index], "after": rule})
-            edit.rules()[index] = rule
+        before = copy.deepcopy(edit.rules())
+        edit.rules()[index] = rule
         if body.replace_copies:
-            changes += _replace_copies(edit, kind, block, ref)
+            _replace_copies(edit, kind, block, ref)
+        # One entry per rule changed, however many of its blocks were replaced
+        changes = [
+            {"rule": str(old.get("id")), "before": old, "after": new}
+            for old, new in zip(before, edit.rules(), strict=True)
+            if old != new
+        ]
         edit.group(kind, create=True)[name] = block
         return _refactored(edit, body.dry_run, "refs.extract", kind, name, block, changes, [])
 
     return await _write(request, work, need_match=not body.dry_run)
 
 
-def _replace_copies(
-    edit: _Edit, kind: str, block: Any, ref: dict[str, str]
-) -> list[dict[str, Any]]:
+def _replace_copies(edit: _Edit, kind: str, block: Any, ref: dict[str, str]) -> None:
+    """Every block in a rule's ``kind`` equal to ``block`` becomes a ``$ref`` to it"""
+
     def change(node: Any) -> Any | None:
         if node == block and isinstance(node, dict | list):
             return [ref] if isinstance(node, list) else dict(ref)
         return None
 
-    found = []
     rules = edit.rules()
     for i, rule in enumerate(rules):
-        if kind not in rule:
-            continue
-        new = {**rule, kind: _map(rule[kind], change)}
-        if new != rule:
-            found.append({"rule": str(rule.get("id")), "before": rule, "after": new})
-            rules[i] = new
-    return found
+        if kind in rule:
+            rules[i] = {**rule, kind: _map(rule[kind], change)}
 
 
 @router.post(
@@ -718,7 +749,7 @@ def _refactored(
 def revisions_list(
     request: Request,
     limit: int = Query(50, ge=0, description=f"At most {MAX_REVISIONS_LIMIT}"),
-    offset: int = Query(0, ge=0),
+    offset: int = Query(0, ge=0, le=2**63 - 1),
 ) -> CompatJSONResponse:
     db = _state(request)
     limit = min(limit, MAX_REVISIONS_LIMIT)
@@ -777,8 +808,9 @@ def revisions_one(request: Request, revision: str) -> CompatJSONResponse:
     responses=_WRITE_ERRORS,
 )
 async def revisions_restore(request: Request, revision: str) -> CompatJSONResponse:
-    """As a new revision, validated as any write (its schedule too). Audited as
-    `rules.restore`."""
+    """As a new revision, validated as any write. The whole revision comes back, its
+    schedule too: one with no schedule clears it (unlike an import without the key). Audited
+    as `rules.restore`."""
 
     def work(edit: _Edit) -> CompatJSONResponse:
         _, snapshot = _revision(edit.db, revision)
