@@ -289,17 +289,17 @@ Admin only. The archive is the raw request body (`Content-Type: application/gzip
    {"archive": {"app_version": "0.12.0", "counts": {"audit": 40, "refs": 2, "revisions": 9, "rules": 5, "settings": 0}, "created": "2026-12-24T03:00:00+00:00", "schema_version": 4}, "current": {"counts": {"audit": 52, "refs": 2, "revisions": 12, "rules": 6, "settings": 0}}, "diff": {"other": {"added": [], "changed": [], "removed": []}, "refs": {"added": [], "changed": ["conditions.hd"], "removed": []}, "rules": {"added": [], "changed": ["tag-hd"], "removed": ["new-rule"], "reordered": false}}, "scope": "rules", "sha256": "<the archive's sha256>", "warnings": []}
    ```
 
-2. The same archive again with `?confirm=<that sha256>`: checked again, then `qbt-rules-pre-restore-<time>.tar.gz` (the state before, never pruned) is written into `backup.path`, and the rows are copied in one transaction as a new revision, with a `backup.restore` audit entry.
+2. The same archive again with `?confirm=<that sha256>` and the same `scope`: checked again, then `qbt-rules-pre-restore-<time>.tar.gz` (the state before, never pruned) is written into `backup.path`, and the rows are copied in one transaction as a new revision, with a `backup.restore` audit entry.
 
    ```json
    {"pre_restore": "qbt-rules-pre-restore-20261224T101500Z.tar.gz", "restored": true, "revision": 13, "scope": "rules", "sha256": "<the archive's sha256>", "tables": ["rules", "refs", "vars", "schedule", "ruleset_extra"]}
    ```
 
-`?scope=rules` (the default) replaces the rules, refs, vars and schedule; `?scope=all` also the settings, the audit log and the daily rollup. Without `confirm` the answer is `428`; with a `sha256` that is not this archive's, or for an archive this server has not previewed in the last 30 minutes, `412` (a restart forgets previews: preview again). A refused archive is `422`, with the reason, and changes nothing. Everyone stays signed in: the session signing key is outside the state database. A session needs its `X-CSRF-Token`, as for any write.
+`?scope=rules` (the default) replaces the rules, refs, vars and schedule; `?scope=all` also the settings, the audit log and the daily rollup. Without `confirm` the answer is `428`; with a `sha256` that is not this archive's, or for an archive this server has not previewed in the last 30 minutes, `412` (a restart forgets previews, and a restore uses its preview up: preview again); in a `scope` the archive was not previewed in, `409` (`previewed_scope` lists the ones it was), so a preview of the rules alone can't be confirmed as `all`, which would also replace the audit log. A refused archive is `422`, with the reason, and changes nothing. Everyone stays signed in: the session signing key is outside the state database. A session needs its `X-CSRF-Token`, as for any write.
 
 ```bash
 curl -fsS -X POST -H "X-API-Key: $KEY" -H "Content-Type: application/gzip" --data-binary @qbt-rules-backup.tar.gz "http://localhost:5000/api/backup/restore?preview=1"
-curl -fsS -X POST -H "X-API-Key: $KEY" -H "Content-Type: application/gzip" --data-binary @qbt-rules-backup.tar.gz "http://localhost:5000/api/backup/restore?confirm=<sha256>"
+curl -fsS -X POST -H "X-API-Key: $KEY" -H "Content-Type: application/gzip" --data-binary @qbt-rules-backup.tar.gz "http://localhost:5000/api/backup/restore?confirm=<sha256>&scope=rules"
 ```
 
 ### GET /api/me
@@ -357,4 +357,4 @@ Every non-2xx response follows the same shape:
 | `500` | Unhandled server-side error. The body never carries the exception's text: check `docker logs` |
 | `503` | `/api/health` reporting the server itself is unhealthy, `/readyz` not ready, or, on any authenticated endpoint, no API key configured on the server (`"message": "No API key is configured on the server: ..."`) |
 
-The rules editor's endpoints add `412` (stale ETag), `422` (invalid rules), `428` (no ETag) and `503` (no config): see [above](#rules-editor-endpoints). The restore route adds `412` (not an archive previewed lately), `422` (a refused archive) and `428` (no `confirm`). The `error` names are fixed, whatever Python version runs the server: `413` is `Payload Too Large` and `422` is `Unprocessable Entity`, as in 0.10.x (Python 3.13 renamed them `Content Too Large` and `Unprocessable Content`), and `414` and `416`, if they ever reach the API, are `URI Too Long` and `Requested Range Not Satisfiable`. *(Changed in 0.11: `405` used to be an HTML page, and some `500`s carried the exception's text.)*
+The rules editor's endpoints add `412` (stale ETag), `422` (invalid rules), `428` (no ETag) and `503` (no config): see [above](#rules-editor-endpoints). The restore route adds `409` (a scope not previewed), `412` (not an archive previewed lately), `422` (a refused archive) and `428` (no `confirm`). The `error` names are fixed, whatever Python version runs the server: `413` is `Payload Too Large` and `422` is `Unprocessable Entity`, as in 0.10.x (Python 3.13 renamed them `Content Too Large` and `Unprocessable Content`), and `414` and `416`, if they ever reach the API, are `URI Too Long` and `Requested Range Not Satisfiable`. *(Changed in 0.11: `405` used to be an HTML page, and some `500`s carried the exception's text.)*

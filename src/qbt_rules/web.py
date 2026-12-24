@@ -326,7 +326,8 @@ def _callback_url(request: Request) -> str:
 
 def _cookie_dropped(request: Request) -> bool:
     """Whether this browser would refuse the Secure session cookie: plain http to a host
-    browsers don't count as secure (localhost they do), with auth.secure_cookie on. Its
+    browsers don't count as secure (localhost they do), with auth.secure_cookie on, and no
+    proxy header saying TLS was ended in front (_forwarded_https). Its
     sign-in then fails the CSRF (or OIDC state) check, which is all the server sees."""
     from qbt_rules.config import LOCAL_HOSTS
 
@@ -334,6 +335,22 @@ def _cookie_dropped(request: Request) -> bool:
         request.app.state.config.secure_cookie
         and request.url.scheme == "http"
         and request.url.hostname not in LOCAL_HOSTS
+        and not _forwarded_https(request)
+    )
+
+
+def _forwarded_https(request: Request) -> bool:
+    """A proxy in front says it ended TLS (X-Forwarded-Proto, X-Forwarded-Scheme or
+    Forwarded's proto), though uvicorn doesn't trust it enough to change the scheme. Read for
+    the sign-in hint only, never for anything that decides access: a client can send these."""
+    headers = request.headers
+    for name in ("x-forwarded-proto", "x-forwarded-scheme"):
+        first = headers.get(name, "").split(",")[0].strip().lower()
+        if first == "https":
+            return True
+    forwarded = headers.get("forwarded", "").split(",")[0]
+    return any(
+        part.strip().lower() in ("proto=https", 'proto="https"') for part in forwarded.split(";")
     )
 
 

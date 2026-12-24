@@ -72,6 +72,7 @@ STATUS_NAMES = {
     403: "Forbidden",
     404: "Not Found",
     405: "Method Not Allowed",
+    409: "Conflict",
     412: "Precondition Failed",
     413: "Payload Too Large",
     414: "URI Too Long",
@@ -688,6 +689,9 @@ def create_app(config: Config, services: Services | None = None) -> FastAPI:
     from qbt_rules.auth import FailureThrottle
 
     app.state.failure_throttle = FailureThrottle()
+    from qbt_rules.api_backup import Previews
+
+    app.state.backup_previews = Previews()
 
     # Last added runs first: the security headers, the body limit, the session, the HTTP
     # metrics, the audit of writes (which sees the catch-all's 500), then the catch-all

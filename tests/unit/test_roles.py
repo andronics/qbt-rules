@@ -756,6 +756,34 @@ def test_a_sign_in_over_plain_http_says_why_it_fails(make: Make) -> None:
     assert "QBT_RULES_AUTH_SECURE_COOKIE" not in client.get("/login?error=csrf").text
 
 
+def test_the_plain_http_hint_trusts_a_proxys_forwarded_scheme(make: Make) -> None:
+    # A proxy that ends TLS and says so (X-Forwarded-Proto), when uvicorn doesn't trust it
+    client = make()
+    client.base_url = httpx2.URL("http://qbt.lan")
+    for header in ("X-Forwarded-Proto", "X-Forwarded-Scheme"):
+        page = client.get("/login?error=csrf", headers={header: "https"}).text
+        assert "QBT_RULES_AUTH_SECURE_COOKIE" not in page, header
+    page = client.get("/login?error=csrf", headers={"Forwarded": "for=192.0.2.1;proto=https"}).text
+    assert "QBT_RULES_AUTH_SECURE_COOKIE" not in page
+    # A proxy that forwards plain http (or names it first) leaves the hint on
+    for headers in (
+        {"X-Forwarded-Proto": "http"},
+        {"X-Forwarded-Proto": "http, https"},
+        {"Forwarded": "for=192.0.2.1;proto=http"},
+    ):
+        page = client.get("/login?error=csrf", headers=headers).text
+        assert "QBT_RULES_AUTH_SECURE_COOKIE" in page, headers
+
+
+def test_the_plain_http_hint_only_says_what_is_true(make: Make) -> None:
+    # A proxy that ends TLS and says nothing looks like plain http: the hint is conditional
+    client = make()
+    client.base_url = httpx2.URL("http://qbt.lan")
+    page = client.get("/login?error=csrf").text
+    assert "If this address starts with http://" in page
+    assert "This page came over plain http" not in page
+
+
 def test_auth_secure_cookie_false_allows_plain_http(make: Make) -> None:
     client = make({"QBT_RULES_AUTH_SECURE_COOKIE": "false"})
     client.base_url = httpx2.URL("http://testserver")
